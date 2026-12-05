@@ -1,7 +1,7 @@
 // This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0
 // © hasibnadim0 (original fractal BOS/MSS) — rebuilt as major / minor structure confirmed by candle closes
 //@version=6
-indicator("SMC Structure: BOS + MSS", shorttitle = "BOS+MSS v10", overlay = true, max_lines_count = 500, max_labels_count = 500)
+indicator("SMC Structure: BOS + MSS", shorttitle = "BOS+MSS v11", overlay = true, max_lines_count = 500, max_labels_count = 500)
 
 // RULES
 //   Confirmation (2-close rule, closes do not have to be back to back):
@@ -70,7 +70,7 @@ method step(Trk t, int k, float h, float l, float c) =>
             t.ref := l
             t.cnt := 0
             array.clear(t.hits)
-        else if c < t.ref
+        else if t.cnt < confirmBars and c < t.ref     // stop counting once confirmed (only 1, 2 are marked)
             t.cnt := t.cnt + 1
             array.push(t.hits, k)
     else
@@ -80,7 +80,7 @@ method step(Trk t, int k, float h, float l, float c) =>
             t.ref := h
             t.cnt := 0
             array.clear(t.hits)
-        else if c > t.ref
+        else if t.cnt < confirmBars and c > t.ref     // stop counting once confirmed (only 1, 2 are marked)
             t.cnt := t.cnt + 1
             array.push(t.hits, k)
     t
@@ -329,7 +329,7 @@ if barstate.isconfirmed
 // ─────────────────── Version badge (to confirm this exact file is on the chart) ───────────────────
 var table badge = table.new(position.top_right, 1, 1)
 if barstate.islast
-    table.cell(badge, 0, 0, "BOS+MSS v10 loaded\nmajor lines move only on a break\nminor swings = small h / l", text_color = color.white, bgcolor = color.new(color.blue, 20), text_size = size.small)
+    table.cell(badge, 0, 0, "BOS+MSS v11 loaded\nmajor lines move only on a break\nminor swings = small h / l", text_color = color.white, bgcolor = color.new(color.blue, 20), text_size = size.small)
 
 // ──────────────────────────── Alerts ──────────────────────────────
 alertcondition(bullBOS, "Bullish BOS", "Bullish BOS on {{ticker}} ({{interval}})")
