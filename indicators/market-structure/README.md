@@ -2,7 +2,7 @@
 
 A TradingView indicator that keeps one **major high** and one **major low** on the chart, confirmed by a strict
 **candle-close rule**, and draws **Break of Structure (BOS)** and **Market Structure Shift (MSS)** when price closes through them.
-Everything that happens between the two lines is marked as **minor** structure.
+A small box in the top-right corner shows whether structure is **bullish or bearish on 3 timeframes**.
 
 ![Pine Script v6](https://img.shields.io/badge/Pine%20Script-v6-2962FF?logo=tradingview&logoColor=white)
 ![Status: beta](https://img.shields.io/badge/status-beta-orange)
@@ -43,10 +43,17 @@ So in a downtrend you get one confirmed lower low after each BOS. When a candle 
 
 All decisions are made on **closed candles only**.
 
-## 4. Minor highs and lows
+## 4. Trend box
 
-Peaks and bottoms that form **between** the major lines follow the same 2-close rule but do not move the major lines.
-They are marked with a small `h` or `l`. Old `H` / `L` tags stay on the chart as history after their line moves.
+The box in the top-right corner runs the same structure rules on 3 timeframes and shows the direction of the last break on each:
+**Bullish ▲** (last break was up), **Bearish ▼** (last break was down) or **—** (no break yet).
+
+| Mode | Timeframes shown |
+|---|---|
+| **Auto** (default) | One timeframe above the chart, the chart, and one below, from 1m · 5m · 15m · 30m · 1H · 4H · 1D · 1W · 1M. On 1H: **4H, 1H, 30m**. On 4H: **1D, 4H, 1H** |
+| **Fixed** | The 3 timeframes you pick in the settings |
+
+The chart's own row is marked `(chart)`. Each timeframe uses closed candles only, so a live candle never flips the box.
 
 ## What you see on the chart
 
@@ -54,13 +61,9 @@ They are marked with a small `h` or `l`. Old `H` / `L` tags stay on the chart as
 |---|---|
 | Solid **green** line to the right edge | Major high |
 | Solid **red** line to the right edge | Major low |
-| `H` / `L` tag | Major peak / bottom candle. Hover it to see its high and low |
-| Small `h` / `l` | Minor peak / bottom |
 | Solid line + `BOS` | Break of Structure |
 | Dashed line + `MSS` | Market Structure Shift |
-| `1`, `2` + dotted line | The closes that confirmed a major peak / bottom, and the price they had to close beyond. A line set by the box rule has no `1`, `2` |
-| Grey `H? 1/2` / `L? 0/2` | Next major candidate after a break, not confirmed yet, with its close count |
-| Blue badge, top right | Version of the script that is loaded |
+| Box, top right | Structure trend on 3 timeframes, and the version that is loaded |
 
 ## Settings
 
@@ -68,9 +71,9 @@ They are marked with a small `h` or `l`. Old `H` / `L` tags stay on the chart as
 |---|:---:|---|
 | Closes needed to confirm a peak / bottom | `2` | How many candles must close beyond the candle's opposite wick |
 | Show major high / low lines | On | The two lines to the right edge |
-| Mark minor highs / lows | On | Small `h` / `l` |
-| Debug: closes that confirmed each major peak / bottom | On | `1`, `2`, the dotted line and the grey candidate tag |
-| Bullish color / Bearish color | Green / Red | Colors of lines and labels |
+| Bullish color / Bearish color | Green / Red | Colors of lines, labels and the trend box |
+| Timeframes | `Auto` | `Auto` = one above, the chart, one below. `Fixed` = the 3 timeframes below |
+| Fixed timeframe 1 / 2 / 3 | `1D` / `4H` / `1H` | Used when Timeframes is `Fixed` |
 
 ## Alerts
 
@@ -82,6 +85,11 @@ Set the trigger to **Once per bar close** so it matches the closed-candle logic.
 ## Version history
 
 Each change is its own commit, so any earlier version can be restored from the [commit history](https://github.com/Pritom-sarker/tradingview-indicators/commits/main/indicators/market-structure/market-structure-bos-mss.pine).
+Versions confirmed working on the chart are also saved as [releases](https://github.com/Pritom-sarker/tradingview-indicators/releases):
+
+| Release | Notes |
+|---|---|
+| [`v12`](https://github.com/Pritom-sarker/tradingview-indicators/blob/v12/indicators/market-structure/market-structure-bos-mss.pine) | Structure confirmed working: close-only breaks, sweeps ignored, box rule. Still has the H / L, h / l and 1, 2 debug marks |
 
 ## Credits
 
