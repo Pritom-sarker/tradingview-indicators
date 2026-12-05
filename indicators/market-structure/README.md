@@ -24,13 +24,15 @@ Everything that happens between the two lines is marked as **minor** structure.
 ## 2. Major high and major low
 
 The two solid lines that run to the right edge of the chart are the **major high** (green) and the **major low** (red).
-They stay where they are until one of them is **broken**, meaning a candle **closes** beyond it.
+They only change when a candle **closes** beyond one of them. This follows standard SMC market structure.
 
 | Event | What happens |
 |---|---|
-| **Major high broken** | The next major high is the highest high since the break, drawn as soon as it is confirmed. The major low moves to the **lowest low since the previous break** (the protected low). |
-| **Major low broken** | The mirror: the next major low is the lowest low since the break, and the major high moves to the **highest high since the previous break**. |
-| **Wick through a major line, no close** | Not a break. If that wick becomes a confirmed, more extreme peak (or bottom), the major line moves to it. |
+| **Candle closes below the major low** | Break. The major high moves to the **highest high between the broken low candle and the breaking candle** (the box). The next major low is the next lower low after the break, drawn once 2 closes confirm it. |
+| **Candle closes above the major high** | The mirror: the major low moves to the **lowest low between the broken high candle and the breaking candle**, and the next major high is the next confirmed peak after the break. |
+| **Wick beyond a major line, no close** | A **liquidity sweep**. It is ignored and the line stays where it is. |
+
+So in a downtrend you get one confirmed lower low after each BOS. When a candle closes below that lower low, that is the next BOS.
 
 ## 3. BOS and MSS
 
@@ -44,7 +46,7 @@ All decisions are made on **closed candles only**.
 ## 4. Minor highs and lows
 
 Peaks and bottoms that form **between** the major lines follow the same 2-close rule but do not move the major lines.
-They are marked with a small `h` or `l`. A major peak or bottom that gets replaced by a more extreme one also becomes a small `h` / `l`.
+They are marked with a small `h` or `l`. Old `H` / `L` tags stay on the chart as history after their line moves.
 
 ## What you see on the chart
 
@@ -56,8 +58,8 @@ They are marked with a small `h` or `l`. A major peak or bottom that gets replac
 | Small `h` / `l` | Minor peak / bottom |
 | Solid line + `BOS` | Break of Structure |
 | Dashed line + `MSS` | Market Structure Shift |
-| `1`, `2` + dotted line | The closes that confirmed a major peak / bottom, and the price they had to close beyond |
-| Grey `H? 1/2` / `L? 0/2` | Next major candidate, not confirmed yet, with its close count |
+| `1`, `2` + dotted line | The closes that confirmed a major peak / bottom, and the price they had to close beyond. A line set by the box rule has no `1`, `2` |
+| Grey `H? 1/2` / `L? 0/2` | Next major candidate after a break, not confirmed yet, with its close count |
 | Blue badge, top right | Version of the script that is loaded |
 
 ## Settings

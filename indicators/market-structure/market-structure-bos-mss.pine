@@ -1,20 +1,19 @@
 // This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0
 // © hasibnadim0 (original fractal BOS/MSS) — rebuilt as major / minor structure confirmed by candle closes
 //@version=6
-indicator("SMC Structure: BOS + MSS", shorttitle = "BOS+MSS v11", overlay = true, max_lines_count = 500, max_labels_count = 500)
+indicator("SMC Structure: BOS + MSS", shorttitle = "BOS+MSS v12", overlay = true, max_lines_count = 500, max_labels_count = 500)
 
-// RULES
+// RULES (standard SMC market structure)
 //   Confirmation (2-close rule, closes do not have to be back to back):
 //     PEAK   = the candle with the highest high. Confirmed when 2 candles close BELOW its LOW.
 //     BOTTOM = the candle with the lowest low.   Confirmed when 2 candles close ABOVE its HIGH.
 //     A new higher high (lower low) before confirmation becomes the new candidate and the count restarts.
-//   MAJOR high / low = the two lines to the right edge. They only change when one of them is BROKEN
-//   (a candle closes beyond it):
-//     High broken -> next major high = highest high since the break, once confirmed.
-//                    major low       = lowest low since the previous break (protected low).
-//     Low broken  -> the mirror of the above.
-//     Between breaks a major line only moves if price makes a MORE extreme confirmed peak / bottom
-//     beyond it (for example a wick through it without a close).
+//   MAJOR high / low = the two lines to the right edge. They only change on a candle CLOSE beyond one of them.
+//     A wick beyond a line without a close is a liquidity SWEEP: ignored, the line stays where it is.
+//   Low broken (a candle closes below the major low):
+//     major high = the highest high between the broken low candle and the breaking candle (the box)
+//     major low  = the next lower low after the break, drawn once the 2-close rule confirms it
+//   High broken: the mirror (major low = the lowest low between the broken high candle and the breaking candle).
 //   Everything in between = MINOR highs / lows, marked with a small h / l.
 //   BOS = break in the direction of the trend, MSS = break against it.
 
@@ -26,7 +25,7 @@ grpDisp = "Display"
 showLevels = input.bool(true, "Show major high / low lines", group = grpDisp)
 showMinor  = input.bool(true, "Mark minor highs / lows (small h / l)", group = grpDisp)
 showDebug  = input.bool(true, "Debug: closes that confirmed each major peak / bottom (1, 2)", group = grpDisp,
-     tooltip = "1, 2 = the candles that closed past the major candle (dotted line = the price they had to close beyond). Grey 'H? 1/2' / 'L? 1/2' = the next major candidate, not confirmed yet.")
+     tooltip = "1, 2 = the candles that closed past the major candle (dotted line = the price they had to close beyond). Grey 'H? 1/2' / 'L? 1/2' = the next major candidate after a break, not confirmed yet.")
 bullColor  = input.color(color.green, "Bullish color", group = grpDisp)
 bearColor  = input.color(color.red, "Bearish color", group = grpDisp)
 
@@ -45,21 +44,18 @@ type Trk
     int        cnt    = 0
     array<int> hits
 
-// A major high or low and its drawings
+// A major high or low and its live line
 type Major
-    bool         isHigh = true
-    float        price
-    int          bar
-    line         ln
-    label        lbl
-    array<label> marks
-    line         refLn
+    bool  isHigh = true
+    float price
+    int   bar
+    line  ln
 
 newTrk(bool isHigh) =>
     Trk.new(isHigh, na, na, na, 0, array.new<int>())
 
 newMajor(bool isHigh) =>
-    Major.new(isHigh, na, na, na, na, array.new<label>(), na)
+    Major.new(isHigh, na, na, na)
 
 // Feed one candle to the tracker
 method step(Trk t, int k, float h, float l, float c) =>
@@ -97,50 +93,36 @@ method restart(Trk t, int k, float h, float l, float c) =>
 method confirmed(Trk t) =>
     not na(t.bar) and t.cnt >= confirmBars
 
-method dup(Trk t) =>
-    Trk.new(t.isHigh, t.bar, t.ext, t.ref, t.cnt, array.copy(t.hits))
+// Move the major line to candle b at price p (the old H / L tag stays on the chart as history)
+method setLevel(Major m, int b, float p, string tip) =>
+    m.price := p
+    m.bar   := b
+    line.delete(m.ln)
+    m.ln := showLevels ? line.new(b, p, bar_index, p, color = m.isHigh ? bullColor : bearColor, width = 2, extend = extend.right) : na
+    label.new(b, p, m.isHigh ? "H" : "L", yloc = m.isHigh ? yloc.abovebar : yloc.belowbar, style = m.isHigh ? label.style_label_down : label.style_label_up,
+         color = m.isHigh ? bearColor : bullColor, textcolor = color.white, size = size.small, tooltip = tip)
+    m
 
-// Make the confirmed tracker candle the major level (old drawings stay on the chart as history)
+// Make the confirmed tracker candle the major line, with its 1, 2 closes
 method apply(Major m, Trk t) =>
     color  c    = m.isHigh ? bearColor : bullColor
     string side = m.isHigh ? yloc.abovebar : yloc.belowbar
     string st   = m.isHigh ? label.style_label_down : label.style_label_up
-    m.price := t.ext
-    m.bar   := t.bar
-    line.delete(m.ln)
-    m.ln := showLevels ? line.new(t.bar, t.ext, bar_index, t.ext, color = m.isHigh ? bullColor : bearColor, width = 2, extend = extend.right) : na
-    string tip = m.isHigh ? "Major peak\nHigh = " + str.tostring(t.ext, format.mintick) + "\nLow = " + str.tostring(t.ref, format.mintick) + " (closes below this confirmed it)" : "Major bottom\nLow = " + str.tostring(t.ext, format.mintick) + "\nHigh = " + str.tostring(t.ref, format.mintick) + " (closes above this confirmed it)"
-    m.lbl := label.new(t.bar, t.ext, m.isHigh ? "H" : "L", yloc = side, style = st, color = c, textcolor = color.white, size = size.small, tooltip = tip)
-    m.marks := array.new<label>()
-    m.refLn := na
+    string tip  = m.isHigh ? "Major peak\nHigh = " + str.tostring(t.ext, format.mintick) + "\nLow = " + str.tostring(t.ref, format.mintick) + " (closes below this confirmed it)" : "Major bottom\nLow = " + str.tostring(t.ext, format.mintick) + "\nHigh = " + str.tostring(t.ref, format.mintick) + " (closes above this confirmed it)"
+    m.setLevel(t.bar, t.ext, tip)
     if showDebug
         for [n, hb] in t.hits
-            array.push(m.marks, label.new(hb, t.ref, str.tostring(n + 1), yloc = side, style = st, color = color.new(c, 100), textcolor = c, size = size.small))
+            label.new(hb, t.ref, str.tostring(n + 1), yloc = side, style = st, color = color.new(c, 100), textcolor = c, size = size.small)
         if array.size(t.hits) > 0
-            m.refLn := line.new(t.bar, t.ref, array.last(t.hits), t.ref, color = color.new(c, 30), style = line.style_dotted, width = 1)
+            line.new(t.bar, t.ref, array.last(t.hits), t.ref, color = color.new(c, 30), style = line.style_dotted, width = 1)
     m
 
-// Superseded by a more extreme peak / bottom: the old one becomes a minor h / l
-method demote(Major m) =>
-    if not na(m.lbl)
-        color c = m.isHigh ? bearColor : bullColor
-        label.set_text(m.lbl, m.isHigh ? "h" : "l")
-        label.set_color(m.lbl, color.new(c, 100))
-        label.set_textcolor(m.lbl, c)
-    for lb in m.marks
-        label.delete(lb)
-    line.delete(m.refLn)
-    m
-
-// Broken: remove the live line, keep the H / L and its marks as history
+// Broken by a close: remove the live line, keep the H / L tag as history
 method breakOff(Major m) =>
     line.delete(m.ln)
     m.ln    := na
     m.price := na
     m.bar   := na
-    m.lbl   := na
-    m.marks := array.new<label>()
-    m.refLn := na
     m
 
 // Delete the minor h / l drawn on bar b (that candle just became a major)
@@ -161,13 +143,11 @@ drawBreak(int x1, float y, bool isMss, bool bullish) =>
          size = size.small, style = bullish ? label.style_label_down : label.style_label_up)
 
 // ───────────────────────────── State ─────────────────────────────
-var Trk   hiTrk  = newTrk(true)     // highest high since the last break
-var Trk   loTrk  = newTrk(false)    // lowest low since the last break
-var Trk   pendHi = na               // protected high not confirmed yet at the moment of a break
-var Trk   pendLo = na               // protected low not confirmed yet at the moment of a break
-var Major mH     = newMajor(true)
-var Major mL     = newMajor(false)
-var int   trend  = 0                // 1 = bullish, -1 = bearish, 0 = not known yet
+var Trk   hiTrk = newTrk(true)     // next peak, used while the major high is missing (after a bullish break)
+var Trk   loTrk = newTrk(false)    // next bottom, used while the major low is missing (after a bearish break)
+var Major mH    = newMajor(true)
+var Major mL    = newMajor(false)
+var int   trend = 0                // 1 = bullish, -1 = bearish, 0 = not known yet
 
 var array<int>   minorHiBars = array.new<int>()
 var array<label> minorHiLbls = array.new<label>()
@@ -183,71 +163,63 @@ bool bearBOS = false
 bool bearMSS = false
 
 if barstate.isconfirmed
-    // ──────────── 1. Major trackers ────────────
+    // ──────────── 1. Missing major line: the next confirmed peak / bottom ────────────
     hiTrk.step(bar_index, high, low, close)
     loTrk.step(bar_index, high, low, close)
 
-    // Protected level waiting for its confirmation after a break
-    if not na(pendHi)
-        pendHi.step(bar_index, high, low, close)
-        if pendHi.confirmed()
-            removeMinor(minorHiBars, minorHiLbls, pendHi.bar)
-            mH.apply(pendHi)
-            pendHi := na
-    if not na(pendLo)
-        pendLo.step(bar_index, high, low, close)
-        if pendLo.confirmed()
-            removeMinor(minorLoBars, minorLoLbls, pendLo.bar)
-            mL.apply(pendLo)
-            pendLo := na
-
-    // First major after a break, or a MORE extreme confirmed peak / bottom beyond the current one
-    if na(pendHi) and hiTrk.confirmed() and (na(mH.price) or hiTrk.ext > mH.price)
+    if na(mH.price) and hiTrk.confirmed()
         removeMinor(minorHiBars, minorHiLbls, hiTrk.bar)
-        mH.demote()
         mH.apply(hiTrk)
-    if na(pendLo) and loTrk.confirmed() and (na(mL.price) or loTrk.ext < mL.price)
+    if na(mL.price) and loTrk.confirmed()
         removeMinor(minorLoBars, minorLoLbls, loTrk.bar)
-        mL.demote()
         mL.apply(loTrk)
 
-    // ──────────── 2. Breaks (candle close beyond a major line) ────────────
+    // ──────────── 2. Breaks: candle CLOSE beyond a major line (a wick alone is a sweep) ────────────
+    bool broke = false
     if not na(mH.price) and close > mH.price
+        broke := true
+        string kind = trend == 0 ? "first break" : trend == -1 ? "MSS" : "BOS"
         if trend != 0
             drawBreak(mH.bar, mH.price, trend == -1, true)
             bullMSS := trend == -1
             bullBOS := trend == 1
+        int boxFrom = math.max(mH.bar, bar_index - 4999)
         mH.breakOff()
-        pendHi := na
-        // Protected low = lowest low since the previous break
-        if loTrk.confirmed()
-            if na(mL.bar) or loTrk.bar != mL.bar
-                removeMinor(minorLoBars, minorLoLbls, loTrk.bar)
-                mL.apply(loTrk)
-            pendLo := na
-        else
-            pendLo := loTrk.dup()
-        // Look for the next major high / low from the breaking candle on
+        // New major low = lowest low between the broken high candle and this candle (earliest one on a tie)
+        int   bk = na
+        float bp = na
+        for k = boxFrom to bar_index
+            float lo = low[bar_index - k]
+            if na(bp) or lo < bp
+                bp := lo
+                bk := k
+        if na(mL.bar) or bk != mL.bar
+            removeMinor(minorLoBars, minorLoLbls, bk)
+            mL.setLevel(bk, bp, "Major low\nLow = " + str.tostring(bp, format.mintick) + "\nLowest point between the broken high and the " + kind)
+        // Look for the next major high from the breaking candle on
         hiTrk.restart(bar_index, high, low, close)
-        loTrk.restart(bar_index, high, low, close)
         trend := 1
 
-    if not na(mL.price) and close < mL.price
+    if not broke and not na(mL.price) and close < mL.price
+        string kind = trend == 0 ? "first break" : trend == 1 ? "MSS" : "BOS"
         if trend != 0
             drawBreak(mL.bar, mL.price, trend == 1, false)
             bearMSS := trend == 1
             bearBOS := trend == -1
+        int boxFrom = math.max(mL.bar, bar_index - 4999)
         mL.breakOff()
-        pendLo := na
-        // Protected high = highest high since the previous break
-        if hiTrk.confirmed()
-            if na(mH.bar) or hiTrk.bar != mH.bar
-                removeMinor(minorHiBars, minorHiLbls, hiTrk.bar)
-                mH.apply(hiTrk)
-            pendHi := na
-        else
-            pendHi := hiTrk.dup()
-        hiTrk.restart(bar_index, high, low, close)
+        // New major high = highest high between the broken low candle and this candle (earliest one on a tie)
+        int   bk = na
+        float bp = na
+        for k = boxFrom to bar_index
+            float hi = high[bar_index - k]
+            if na(bp) or hi > bp
+                bp := hi
+                bk := k
+        if na(mH.bar) or bk != mH.bar
+            removeMinor(minorHiBars, minorHiLbls, bk)
+            mH.setLevel(bk, bp, "Major high\nHigh = " + str.tostring(bp, format.mintick) + "\nHighest point between the broken low and the " + kind)
+        // Look for the next major low (the next lower low) from the breaking candle on
         loTrk.restart(bar_index, high, low, close)
         trend := -1
 
@@ -285,7 +257,7 @@ if barstate.isconfirmed
 
             if cCount >= confirmBars
                 bool isHigh  = legDir == 1
-                bool isMajor = isHigh ? (not na(mH.bar) and cBar == mH.bar) or (not na(pendHi) and cBar == pendHi.bar) : (not na(mL.bar) and cBar == mL.bar) or (not na(pendLo) and cBar == pendLo.bar)
+                bool isMajor = isHigh ? (not na(mH.bar) and cBar == mH.bar) : (not na(mL.bar) and cBar == mL.bar)
                 if showMinor and not isMajor
                     color mc = isHigh ? bearColor : bullColor
                     label lb = label.new(cBar, cLevel, isHigh ? "h" : "l", yloc = isHigh ? yloc.abovebar : yloc.belowbar, style = isHigh ? label.style_label_down : label.style_label_up, color = color.new(mc, 100), textcolor = mc, size = size.small)
@@ -313,23 +285,21 @@ if barstate.isconfirmed
         if not flipped
             break
 
-    // ──────────── 4. Debug: next major candidate, not confirmed yet ────────────
+    // ──────────── 4. Debug: next major candidate after a break, not confirmed yet ────────────
     label.delete(candHiLbl)
     label.delete(candLoLbl)
     candHiLbl := na
     candLoLbl := na
     if showDebug
-        Trk ch = not na(pendHi) ? pendHi : hiTrk
-        if not na(ch.bar) and ch.cnt < confirmBars and (not na(pendHi) or na(mH.price) or ch.ext > mH.price)
-            candHiLbl := label.new(ch.bar, ch.ext, "H? " + str.tostring(ch.cnt) + "/" + str.tostring(confirmBars), yloc = yloc.abovebar, style = label.style_label_down, color = color.new(color.gray, 30), textcolor = color.white, size = size.small)
-        Trk cl = not na(pendLo) ? pendLo : loTrk
-        if not na(cl.bar) and cl.cnt < confirmBars and (not na(pendLo) or na(mL.price) or cl.ext < mL.price)
-            candLoLbl := label.new(cl.bar, cl.ext, "L? " + str.tostring(cl.cnt) + "/" + str.tostring(confirmBars), yloc = yloc.belowbar, style = label.style_label_up, color = color.new(color.gray, 30), textcolor = color.white, size = size.small)
+        if na(mH.price) and not na(hiTrk.bar) and hiTrk.cnt < confirmBars
+            candHiLbl := label.new(hiTrk.bar, hiTrk.ext, "H? " + str.tostring(hiTrk.cnt) + "/" + str.tostring(confirmBars), yloc = yloc.abovebar, style = label.style_label_down, color = color.new(color.gray, 30), textcolor = color.white, size = size.small)
+        if na(mL.price) and not na(loTrk.bar) and loTrk.cnt < confirmBars
+            candLoLbl := label.new(loTrk.bar, loTrk.ext, "L? " + str.tostring(loTrk.cnt) + "/" + str.tostring(confirmBars), yloc = yloc.belowbar, style = label.style_label_up, color = color.new(color.gray, 30), textcolor = color.white, size = size.small)
 
 // ─────────────────── Version badge (to confirm this exact file is on the chart) ───────────────────
 var table badge = table.new(position.top_right, 1, 1)
 if barstate.islast
-    table.cell(badge, 0, 0, "BOS+MSS v11 loaded\nmajor lines move only on a break\nminor swings = small h / l", text_color = color.white, bgcolor = color.new(color.blue, 20), text_size = size.small)
+    table.cell(badge, 0, 0, "BOS+MSS v12 loaded\nlines move only on a candle close\nwick beyond a line = sweep (ignored)", text_color = color.white, bgcolor = color.new(color.blue, 20), text_size = size.small)
 
 // ──────────────────────────── Alerts ──────────────────────────────
 alertcondition(bullBOS, "Bullish BOS", "Bullish BOS on {{ticker}} ({{interval}})")
