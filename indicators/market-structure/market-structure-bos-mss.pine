@@ -1,0 +1,231 @@
+// This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0
+// © hasibnadim0 (original fractal BOS/MSS) — swing detection rebuilt as legs confirmed by candle closes
+//@version=6
+indicator("SMC Structure: BOS + MSS", shorttitle = "BOS+MSS v7 debug", overlay = true, max_lines_count = 500, max_labels_count = 500)
+
+// SWING RULE (fixed, no settings):
+//   PEAK   = the candle with the HIGHEST HIGH of the up leg (any color).
+//            Confirmed when 2 candles close BELOW that candle's LOW.
+//   BOTTOM = the candle with the LOWEST LOW of the down leg (any color).
+//            Confirmed when 2 candles close ABOVE that candle's HIGH.
+//   The 2 closes do not have to be back to back. If a new higher high (lower low) appears first,
+//   that candle becomes the peak (bottom) and the count starts again. Until confirmed it is the same leg.
+
+// ───────────────────────────── Inputs ─────────────────────────────
+grpRule = "Structure"
+confirmBars    = input.int(2, "Closes needed to confirm a peak / bottom", minval = 1, maxval = 10, group = grpRule)
+ignoreInternal = input.bool(true, "Only higher highs / lower lows (ignore pullback swings)", group = grpRule,
+     tooltip = "ON: in an uptrend a new peak only replaces the current high if it is higher, so smaller peaks inside a pullback do not create a BOS. Mirror logic in a downtrend.\nOFF: the most recent confirmed peak / bottom is always used.")
+
+grpDisp = "Display"
+showLevels = input.bool(true, "Show current high / low lines", group = grpDisp,
+     tooltip = "Line from the current high (low) to the right edge of the chart. Removed as soon as it is broken, drawn again when the next confirmed peak (bottom) appears.")
+showSwings = input.bool(true, "Debug: mark peak / bottom candle (H / L) and its confirming closes (1, 2)", group = grpDisp,
+     tooltip = "H / L = the peak / bottom candle. 1, 2 = the candles that closed past it (dotted line = the price they had to close beyond). Grey 'H? 1/2' / 'L? 1/2' = current candidate, not confirmed yet.")
+bullColor  = input.color(color.green, "Bullish color", group = grpDisp)
+bearColor  = input.color(color.red, "Bearish color", group = grpDisp)
+
+max_bars_back(open, 5000)
+max_bars_back(high, 5000)
+max_bars_back(low, 5000)
+max_bars_back(close, 5000)
+
+// ───────────────────────────── Drawing ─────────────────────────────
+// Current high / low line: from the swing candle to the right edge of the chart
+levelLine(line old, int x, float y, color c) =>
+    line.delete(old)
+    line ln = na
+    if showLevels
+        ln := line.new(x, y, bar_index, y, color = c, style = line.style_solid, width = 2, extend = extend.right)
+    ln
+
+drawBreak(int x1, float y, bool isMss, bool bullish) =>
+    color c = bullish ? bullColor : bearColor
+    line.new(x1, y, bar_index, y, color = c, width = 1, style = isMss ? line.style_dashed : line.style_solid)
+    label.new(int(math.round((x1 + bar_index) / 2.0)), y, isMss ? "MSS" : "BOS", color = color.new(c, 100), textcolor = c,
+         size = size.small, style = bullish ? label.style_label_down : label.style_label_up)
+
+// ───────────────────────────── State ─────────────────────────────
+// Leg tracker
+var int   legDir  = 1       // 1 = up leg (looking for its peak), -1 = down leg (looking for its bottom)
+var int   cBar    = na      // current candidate: highest-high candle (up leg) / lowest-low candle (down leg)
+var float cLevel  = na      // its high (up leg) or low (down leg)
+var float cRef    = na      // its low (up leg) or high (down leg): the price 2 candles must close beyond
+var int   cCount  = 0       // how many candles after it have closed beyond cRef
+var array<int> cHits = array.new<int>()   // bars of those closes (for the 1, 2 debug marks)
+var label candLbl = na      // debug label of the current unconfirmed candidate
+
+// Last confirmed swings
+var float lastSHPrice = na
+var int   lastSHBar   = na
+var float lastSLPrice = na
+var int   lastSLBar   = na
+
+// Structure
+var int   trend   = 0       // 1 = bullish, -1 = bearish, 0 = not known yet
+// Current high: uptrend -> peak to break for BOS | downtrend -> protected high (break = MSS)
+var float upPrice = na
+var int   upBar   = na
+var line  upLine  = na
+// Current low: downtrend -> bottom to break for BOS | uptrend -> protected low (break = MSS)
+var float dnPrice = na
+var int   dnBar   = na
+var line  dnLine  = na
+// Protected level not confirmed yet at the moment of the break -> take the next confirmed swing
+var bool  waitPH  = false
+var bool  waitPL  = false
+
+// ─────────────────── 1. Legs and confirmed swings (closed candles only) ───────────────────
+if barstate.isconfirmed
+    int fromBar = bar_index
+    int guard   = 0
+    // Normally this processes just the current candle. When a swing gets confirmed, the leg flips and the
+    // candles after the swing candle are replayed for the new leg (they may already confirm the next swing).
+    while guard < 20 and fromBar <= bar_index
+        guard += 1
+        bool flipped = false
+        for k = fromBar to bar_index
+            int i = bar_index - k
+            if legDir == 1
+                // Up leg: a higher high becomes the peak candidate; closes below its LOW count
+                if na(cBar) or high[i] > cLevel
+                    cBar   := k
+                    cLevel := high[i]
+                    cRef   := low[i]
+                    cCount := 0
+                    array.clear(cHits)
+                else if close[i] < cRef
+                    cCount += 1
+                    array.push(cHits, k)
+            else
+                // Down leg: a lower low becomes the bottom candidate; closes above its HIGH count
+                if na(cBar) or low[i] < cLevel
+                    cBar   := k
+                    cLevel := low[i]
+                    cRef   := high[i]
+                    cCount := 0
+                    array.clear(cHits)
+                else if close[i] > cRef
+                    cCount += 1
+                    array.push(cHits, k)
+
+            if cCount >= confirmBars
+                // ── Peak / bottom confirmed ──
+                bool isHigh = legDir == 1
+
+                // Debug marks: swing candle (H / L), the closes that confirmed it (1, 2) and the price they crossed
+                if showSwings
+                    color  mc       = isHigh ? bearColor : bullColor
+                    string side     = isHigh ? yloc.abovebar : yloc.belowbar
+                    string lblStyle = isHigh ? label.style_label_down : label.style_label_up
+                    string tip      = isHigh ? "Peak candle\nHigh = " + str.tostring(cLevel, format.mintick) + "\nLow = " + str.tostring(cRef, format.mintick) + " (closes had to go below this)" : "Bottom candle\nLow = " + str.tostring(cLevel, format.mintick) + "\nHigh = " + str.tostring(cRef, format.mintick) + " (closes had to go above this)"
+                    label.new(cBar, cLevel, isHigh ? "H" : "L", yloc = side, style = lblStyle, color = mc, textcolor = color.white, size = size.small, tooltip = tip)
+                    for [n, hb] in cHits
+                        label.new(hb, cRef, str.tostring(n + 1), yloc = side, style = lblStyle, color = color.new(mc, 100), textcolor = mc, size = size.small)
+                    if array.size(cHits) > 0
+                        line.new(cBar, cRef, array.last(cHits), cRef, color = color.new(mc, 30), style = line.style_dotted, width = 1)
+
+                if isHigh
+                    lastSHPrice := cLevel
+                    lastSHBar   := cBar
+                    // Becomes the protected high we were waiting for, or the BOS level in an uptrend
+                    if waitPH or (trend != -1 and (trend == 0 or not ignoreInternal or na(upPrice) or cLevel >= upPrice))
+                        upPrice := cLevel
+                        upBar   := cBar
+                        upLine  := levelLine(upLine, upBar, upPrice, bullColor)
+                    waitPH := false
+                else
+                    lastSLPrice := cLevel
+                    lastSLBar   := cBar
+                    // Becomes the protected low we were waiting for, or the BOS level in a downtrend
+                    if waitPL or (trend != 1 and (trend == 0 or not ignoreInternal or na(dnPrice) or cLevel <= dnPrice))
+                        dnPrice := cLevel
+                        dnBar   := cBar
+                        dnLine  := levelLine(dnLine, dnBar, dnPrice, bearColor)
+                    waitPL := false
+
+                // New leg starts after the swing candle
+                fromBar := math.max(cBar + 1, bar_index - 4999)
+                legDir  := -legDir
+                cBar    := na
+                cLevel  := na
+                cRef    := na
+                cCount  := 0
+                array.clear(cHits)
+                flipped := true
+                break
+        if not flipped
+            break
+
+    // Debug: current candidate that is not confirmed yet, with its close count so far
+    if showSwings
+        label.delete(candLbl)
+        candLbl := na
+        if not na(cBar)
+            bool upLeg = legDir == 1
+            candLbl := label.new(cBar, cLevel, (upLeg ? "H? " : "L? ") + str.tostring(cCount) + "/" + str.tostring(confirmBars), yloc = upLeg ? yloc.abovebar : yloc.belowbar, style = upLeg ? label.style_label_down : label.style_label_up, color = color.new(color.gray, 30), textcolor = color.white, size = size.small, tooltip = "Current candidate, not confirmed yet")
+
+// ──────────────────────────── 2. Breaks ────────────────────────────
+bool bullBOS = false
+bool bullMSS = false
+bool bearBOS = false
+bool bearMSS = false
+
+// Candle CLOSES above the current high
+if barstate.isconfirmed and not na(upPrice) and close > upPrice
+    if trend != 0
+        drawBreak(upBar, upPrice, trend == -1, true)
+        bullMSS := trend == -1
+        bullBOS := trend == 1
+    int brokenBar = upBar
+    // Broken -> remove the current-high line; it comes back with the next confirmed peak
+    line.delete(upLine)
+    upLine  := na
+    upPrice := na
+    upBar   := na
+    waitPH  := false
+    // Protected low = latest CONFIRMED bottom after the broken high.
+    // If that bottom is not confirmed yet, keep the current low until it is.
+    if not na(lastSLBar) and lastSLBar > brokenBar
+        dnPrice := lastSLPrice
+        dnBar   := lastSLBar
+        dnLine  := levelLine(dnLine, dnBar, dnPrice, bearColor)
+        waitPL  := false
+    else
+        waitPL  := true
+    trend := 1
+
+// Candle CLOSES below the current low
+if barstate.isconfirmed and not na(dnPrice) and close < dnPrice
+    if trend != 0
+        drawBreak(dnBar, dnPrice, trend == 1, false)
+        bearMSS := trend == 1
+        bearBOS := trend == -1
+    int brokenBar = dnBar
+    // Broken -> remove the current-low line; it comes back with the next confirmed bottom
+    line.delete(dnLine)
+    dnLine  := na
+    dnPrice := na
+    dnBar   := na
+    waitPL  := false
+    // Protected high = latest CONFIRMED peak after the broken low.
+    // If that peak is not confirmed yet, keep the current high until it is.
+    if not na(lastSHBar) and lastSHBar > brokenBar
+        upPrice := lastSHPrice
+        upBar   := lastSHBar
+        upLine  := levelLine(upLine, upBar, upPrice, bullColor)
+        waitPH  := false
+    else
+        waitPH  := true
+    trend := -1
+
+// ─────────────────── Version badge (to confirm this exact file is on the chart) ───────────────────
+var table badge = table.new(position.top_right, 1, 1)
+if barstate.islast
+    table.cell(badge, 0, 0, "BOS+MSS v7 loaded\npeak: 2 closes below its LOW\nbottom: 2 closes above its HIGH", text_color = color.white, bgcolor = color.new(color.blue, 20), text_size = size.small)
+
+// ──────────────────────────── Alerts ──────────────────────────────
+alertcondition(bullBOS, "Bullish BOS", "Bullish BOS on {{ticker}} ({{interval}})")
+alertcondition(bearBOS, "Bearish BOS", "Bearish BOS on {{ticker}} ({{interval}})")
+alertcondition(bullMSS, "Bullish MSS", "Bullish MSS on {{ticker}} ({{interval}})")
+alertcondition(bearMSS, "Bearish MSS", "Bearish MSS on {{ticker}} ({{interval}})")
