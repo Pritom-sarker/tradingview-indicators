@@ -1,7 +1,7 @@
 // This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0
 // © hasibnadim0 (original fractal BOS/MSS) — swing detection rebuilt as legs confirmed by candle closes
 //@version=6
-indicator("SMC Structure: BOS + MSS", shorttitle = "BOS+MSS v7 debug", overlay = true, max_lines_count = 500, max_labels_count = 500)
+indicator("SMC Structure: BOS + MSS", shorttitle = "BOS+MSS v9 debug", overlay = true, max_lines_count = 500, max_labels_count = 500)
 
 // SWING RULE (fixed, no settings):
 //   PEAK   = the candle with the HIGHEST HIGH of the up leg (any color).
@@ -55,11 +55,12 @@ var int   cCount  = 0       // how many candles after it have closed beyond cRef
 var array<int> cHits = array.new<int>()   // bars of those closes (for the 1, 2 debug marks)
 var label candLbl = na      // debug label of the current unconfirmed candidate
 
-// Last confirmed swings
-var float lastSHPrice = na
-var int   lastSHBar   = na
-var float lastSLPrice = na
-var int   lastSLBar   = na
+// Confirmed swings history (latest 500 of each)
+var array<int>   shBars   = array.new<int>()
+var array<float> shPrices = array.new<float>()
+var array<int>   slBars   = array.new<int>()
+var array<float> slPrices = array.new<float>()
+var int lastBreakBar = na   // bar of the last BOS / MSS
 
 // Structure
 var int   trend   = 0       // 1 = bullish, -1 = bearish, 0 = not known yet
@@ -126,8 +127,11 @@ if barstate.isconfirmed
                         line.new(cBar, cRef, array.last(cHits), cRef, color = color.new(mc, 30), style = line.style_dotted, width = 1)
 
                 if isHigh
-                    lastSHPrice := cLevel
-                    lastSHBar   := cBar
+                    array.push(shBars, cBar)
+                    array.push(shPrices, cLevel)
+                    if array.size(shBars) > 500
+                        array.shift(shBars)
+                        array.shift(shPrices)
                     // Becomes the protected high we were waiting for, or the BOS level in an uptrend
                     if waitPH or (trend != -1 and (trend == 0 or not ignoreInternal or na(upPrice) or cLevel >= upPrice))
                         upPrice := cLevel
@@ -135,8 +139,11 @@ if barstate.isconfirmed
                         upLine  := levelLine(upLine, upBar, upPrice, bullColor)
                     waitPH := false
                 else
-                    lastSLPrice := cLevel
-                    lastSLBar   := cBar
+                    array.push(slBars, cBar)
+                    array.push(slPrices, cLevel)
+                    if array.size(slBars) > 500
+                        array.shift(slBars)
+                        array.shift(slPrices)
                     // Becomes the protected low we were waiting for, or the BOS level in a downtrend
                     if waitPL or (trend != 1 and (trend == 0 or not ignoreInternal or na(dnPrice) or cLevel <= dnPrice))
                         dnPrice := cLevel
@@ -184,15 +191,30 @@ if barstate.isconfirmed and not na(upPrice) and close > upPrice
     upPrice := na
     upBar   := na
     waitPH  := false
-    // Protected low = latest CONFIRMED bottom after the broken high.
-    // If that bottom is not confirmed yet, keep the current low until it is.
-    if not na(lastSLBar) and lastSLBar > brokenBar
-        dnPrice := lastSLPrice
-        dnBar   := lastSLBar
+    // Protected low = the LOWEST confirmed bottom since the last structure break (and after the broken high).
+    int   anchor  = na(lastBreakBar) ? brokenBar : math.max(brokenBar, lastBreakBar)
+    float plPrice = na
+    int   plBar   = na
+    int   nSL     = array.size(slBars)
+    if nSL > 0
+        for idx = nSL - 1 to 0
+            int b = array.get(slBars, idx)
+            if b <= anchor
+                break
+            float p = array.get(slPrices, idx)
+            if na(plPrice) or p <= plPrice
+                plPrice := p
+                plBar   := b
+    // A lower bottom still forming (not confirmed yet)? Then wait for it instead of taking a higher one.
+    bool lowerPending = legDir == -1 and not na(cBar) and cBar > anchor and (na(plPrice) or cLevel < plPrice)
+    if not na(plPrice) and not lowerPending
+        dnPrice := plPrice
+        dnBar   := plBar
         dnLine  := levelLine(dnLine, dnBar, dnPrice, bearColor)
         waitPL  := false
     else
         waitPL  := true
+    lastBreakBar := bar_index
     trend := 1
 
 // Candle CLOSES below the current low
@@ -208,21 +230,36 @@ if barstate.isconfirmed and not na(dnPrice) and close < dnPrice
     dnPrice := na
     dnBar   := na
     waitPL  := false
-    // Protected high = latest CONFIRMED peak after the broken low.
-    // If that peak is not confirmed yet, keep the current high until it is.
-    if not na(lastSHBar) and lastSHBar > brokenBar
-        upPrice := lastSHPrice
-        upBar   := lastSHBar
+    // Protected high = the HIGHEST confirmed peak since the last structure break (and after the broken low).
+    int   anchor  = na(lastBreakBar) ? brokenBar : math.max(brokenBar, lastBreakBar)
+    float phPrice = na
+    int   phBar   = na
+    int   nSH     = array.size(shBars)
+    if nSH > 0
+        for idx = nSH - 1 to 0
+            int b = array.get(shBars, idx)
+            if b <= anchor
+                break
+            float p = array.get(shPrices, idx)
+            if na(phPrice) or p >= phPrice
+                phPrice := p
+                phBar   := b
+    // A higher peak still forming (not confirmed yet)? Then wait for it instead of taking a lower one.
+    bool higherPending = legDir == 1 and not na(cBar) and cBar > anchor and (na(phPrice) or cLevel > phPrice)
+    if not na(phPrice) and not higherPending
+        upPrice := phPrice
+        upBar   := phBar
         upLine  := levelLine(upLine, upBar, upPrice, bullColor)
         waitPH  := false
     else
         waitPH  := true
+    lastBreakBar := bar_index
     trend := -1
 
 // ─────────────────── Version badge (to confirm this exact file is on the chart) ───────────────────
 var table badge = table.new(position.top_right, 1, 1)
 if barstate.islast
-    table.cell(badge, 0, 0, "BOS+MSS v7 loaded\npeak: 2 closes below its LOW\nbottom: 2 closes above its HIGH", text_color = color.white, bgcolor = color.new(color.blue, 20), text_size = size.small)
+    table.cell(badge, 0, 0, "BOS+MSS v9 loaded\npeak: 2 closes below its LOW\nbottom: 2 closes above its HIGH", text_color = color.white, bgcolor = color.new(color.blue, 20), text_size = size.small)
 
 // ──────────────────────────── Alerts ──────────────────────────────
 alertcondition(bullBOS, "Bullish BOS", "Bullish BOS on {{ticker}} ({{interval}})")
