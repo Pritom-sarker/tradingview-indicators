@@ -1,7 +1,8 @@
 # Market Structure: BOS + MSS
 
-A TradingView indicator that finds swing highs and swing lows with a strict **candle-close confirmation rule**,
-then draws **Break of Structure (BOS)** and **Market Structure Shift (MSS)** from those confirmed swings only.
+A TradingView indicator that keeps one **major high** and one **major low** on the chart, confirmed by a strict
+**candle-close rule**, and draws **Break of Structure (BOS)** and **Market Structure Shift (MSS)** when price closes through them.
+Everything that happens between the two lines is marked as **minor** structure.
 
 ![Pine Script v6](https://img.shields.io/badge/Pine%20Script-v6-2962FF?logo=tradingview&logoColor=white)
 ![Status: beta](https://img.shields.io/badge/status-beta-orange)
@@ -10,67 +11,75 @@ then draws **Break of Structure (BOS)** and **Market Structure Shift (MSS)** fro
 
 ---
 
-## How a swing is confirmed
+## 1. How a peak or bottom is confirmed
 
-Price moves in **legs**. A leg only ends when the market proves it with closes, not when a single candle pokes the other way.
-
-| | Swing candle | Confirmed when |
+| | Candle | Confirmed when |
 |---|---|---|
-| **Peak** (swing high) | The candle with the **highest high** of the up leg, any color | **2 candles close below that candle's low** |
-| **Bottom** (swing low) | The candle with the **lowest low** of the down leg, any color | **2 candles close above that candle's high** |
+| **Peak** | The candle with the **highest high**, any color | **2 candles close below that candle's low** |
+| **Bottom** | The candle with the **lowest low**, any color | **2 candles close above that candle's high** |
 
 - The 2 closes **do not have to be back to back**.
-- If a **new higher high** (or lower low) prints before the swing is confirmed, that candle becomes the new swing candle and the count starts again.
-- Until a swing is confirmed, it is still **the same leg**.
-- After a peak is confirmed, the indicator looks for the bottom of the next leg, and the other way round, so peaks and bottoms always alternate.
+- If a **new higher high** (or lower low) prints before confirmation, that candle becomes the new candidate and the count starts again.
 
-## BOS and MSS
+## 2. Major high and major low
 
-Both use the same confirmed swings and are decided on **closed candles only**.
+The two solid lines that run to the right edge of the chart are the **major high** (green) and the **major low** (red).
+They stay where they are until one of them is **broken**, meaning a candle **closes** beyond it.
+
+| Event | What happens |
+|---|---|
+| **Major high broken** | The next major high is the highest high since the break, drawn as soon as it is confirmed. The major low moves to the **lowest low since the previous break** (the protected low). |
+| **Major low broken** | The mirror: the next major low is the lowest low since the break, and the major high moves to the **highest high since the previous break**. |
+| **Wick through a major line, no close** | Not a break. If that wick becomes a confirmed, more extreme peak (or bottom), the major line moves to it. |
+
+## 3. BOS and MSS
 
 | Event | When it fires | Drawn as |
 |---|---|---|
-| **BOS** (Break of Structure) | A candle closes beyond the current high in an uptrend, or beyond the current low in a downtrend: the trend continues | Solid line from the swing candle to the breaking candle, labelled `BOS` |
-| **MSS** (Market Structure Shift) | A candle closes beyond the **protected** level against the trend: the trend flips | Dashed line from the swing candle to the breaking candle, labelled `MSS` |
+| **BOS** (Break of Structure) | A candle closes through the major line **in the trend direction** | Solid line from the major candle to the breaking candle, labelled `BOS` |
+| **MSS** (Market Structure Shift) | A candle closes through the major line **against the trend** | Dashed line from the major candle to the breaking candle, labelled `MSS` |
 
-**Protected level:** after a bullish break, the protected low is the latest confirmed bottom that formed after the broken
-high. If that bottom is not confirmed yet at the moment of the break, the next confirmed bottom becomes the protected low.
-Bearish breaks work the same way in reverse.
+All decisions are made on **closed candles only**.
 
-With **Only higher highs / lower lows** switched on, smaller peaks inside a pullback do not replace the current high.
-A BOS then needs a real higher high. Bottoms work the same way in a downtrend.
+## 4. Minor highs and lows
+
+Peaks and bottoms that form **between** the major lines follow the same 2-close rule but do not move the major lines.
+They are marked with a small `h` or `l`. A major peak or bottom that gets replaced by a more extreme one also becomes a small `h` / `l`.
 
 ## What you see on the chart
 
 | Mark | Meaning |
 |---|---|
-| Solid **green** line to the right edge | Current high. Removed as soon as a candle closes above it, and drawn again at the next confirmed peak |
-| Solid **red** line to the right edge | Current low. Removed as soon as a candle closes below it, and drawn again at the next confirmed bottom |
+| Solid **green** line to the right edge | Major high |
+| Solid **red** line to the right edge | Major low |
+| `H` / `L` tag | Major peak / bottom candle. Hover it to see its high and low |
+| Small `h` / `l` | Minor peak / bottom |
 | Solid line + `BOS` | Break of Structure |
 | Dashed line + `MSS` | Market Structure Shift |
-| `H` / `L` tag | The confirmed peak or bottom candle. Hover it to see its high and low |
-| `1`, `2` | The closes that confirmed that swing. The dotted line marks the price they had to close beyond |
-| Grey `H? 1/2` / `L? 0/2` | The current candidate that is not confirmed yet, with its close count so far |
-| Blue badge, top right | Version and swing rule of the script that is loaded |
-
-The `H` / `L` and `1`, `2` marks are a debug view for checking the rule candle by candle. Turn them off in the settings for a cleaner chart.
+| `1`, `2` + dotted line | The closes that confirmed a major peak / bottom, and the price they had to close beyond |
+| Grey `H? 1/2` / `L? 0/2` | Next major candidate, not confirmed yet, with its close count |
+| Blue badge, top right | Version of the script that is loaded |
 
 ## Settings
 
 | Setting | Default | What it does |
 |---|:---:|---|
-| Closes needed to confirm a peak / bottom | `2` | How many candles must close beyond the swing candle's opposite wick |
-| Only higher highs / lower lows | On | Ignore smaller swings inside a pullback |
-| Show current high / low lines | On | The live lines that run to the right edge of the chart |
-| Debug: mark peak / bottom candle and its confirming closes | On | `H` / `L`, `1`, `2` and the grey candidate tag |
+| Closes needed to confirm a peak / bottom | `2` | How many candles must close beyond the candle's opposite wick |
+| Show major high / low lines | On | The two lines to the right edge |
+| Mark minor highs / lows | On | Small `h` / `l` |
+| Debug: closes that confirmed each major peak / bottom | On | `1`, `2`, the dotted line and the grey candidate tag |
 | Bullish color / Bearish color | Green / Red | Colors of lines and labels |
 
 ## Alerts
 
 Four alert conditions are built in: **Bullish BOS**, **Bearish BOS**, **Bullish MSS** and **Bearish MSS**.
 
-To use one, open **Alerts → Create alert**, pick this indicator as the condition, then choose the event.
+Open **Alerts → Create alert**, pick this indicator as the condition, then choose the event.
 Set the trigger to **Once per bar close** so it matches the closed-candle logic.
+
+## Version history
+
+Each change is its own commit, so any earlier version can be restored from the [commit history](https://github.com/Pritom-sarker/tradingview-indicators/commits/main/indicators/market-structure/market-structure-bos-mss.pine).
 
 ## Credits
 

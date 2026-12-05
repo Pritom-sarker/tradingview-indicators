@@ -19,7 +19,7 @@ the exact rules it uses, so you always know *why* something is drawn on the char
 
 | Indicator | What it shows | Pine | Source |
 |---|---|:---:|---|
-| **[Market Structure: BOS + MSS](indicators/market-structure/)** | Swing highs and lows confirmed by candle closes, Break of Structure (BOS) and Market Structure Shift (MSS) lines, and live lines for the current high and low | v6 | [`market-structure-bos-mss.pine`](indicators/market-structure/market-structure-bos-mss.pine) |
+| **[Market Structure: BOS + MSS](indicators/market-structure/)** | Major high / low confirmed by candle closes, Break of Structure (BOS) and Market Structure Shift (MSS) lines, and minor highs / lows in between | v6 | [`market-structure-bos-mss.pine`](indicators/market-structure/market-structure-bos-mss.pine) |
 
 *More indicators will be added here.*
 
