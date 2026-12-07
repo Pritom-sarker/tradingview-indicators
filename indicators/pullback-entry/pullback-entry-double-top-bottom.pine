@@ -1,77 +1,49 @@
 // This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0
-// Pullback entry: double top / bottom inside the structure zone, plus a signal candle.
+// Pullback entry: temporary bottom / top box, second tap, entry candle.
 // The structure engine is copied without changes from "SMC Structure: BOS + MSS" v13
 // (rebuilt from the original fractal BOS/MSS script by hasibnadim0).
 //@version=6
-indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v1", overlay = true,
-     max_lines_count = 500, max_labels_count = 500, max_boxes_count = 50)
+indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v2", overlay = true,
+     max_lines_count = 50, max_labels_count = 500, max_boxes_count = 300)
 
 // WHAT IT DOES
-//   Marks pullback setups in the direction of market structure and the candle that could serve as an entry.
-//   It does not place trades, and a signal is not a promise of any result.
+//   Marks double-bottom (double-top) setups in pullbacks of a bullish (bearish) structure and the candle that
+//   could serve as an entry. It does not place trades, and a signal is not a promise of any result.
 //
-// RULES (closed candles only; nothing looks at future candles)
-//   Trend      Bullish / bearish = direction of the last BOS / MSS, from the BOS + MSS v13 engine below.
-//   Swings     Closes (default): bottom = lowest-low candle after the last peak, confirmed when N candles close
-//              ABOVE its high. Peak = highest-high candle after the last bottom, confirmed when N candles close
-//              BELOW its low. Pivot: a low with L higher lows before it and R after it (confirmed R candles later).
-//   Double bottom  Two confirmed swing lows, difference <= tolerance, min..max candles apart, no lower low
-//              between them, neckline = highest high between them, at least the min height above both lows.
-//              COMPLETE on the candle that confirms swing 2. Double top = mirror.
-//   Setup      Complete pattern + trend in its direction + swing 1 after the last BOS / MSS + touches the zone.
-//   Zone       Discount (bullish): from the major low up to the X% retracement of the range major low -> major high
-//              (highest high since the break while no major high is confirmed yet). Premium (bearish) = mirror.
-//              Broken level: the last broken major high (bullish) / major low (bearish) +- half-width x ATR.
-//   Rejection  A candle from swing 2 to the signal candle traded into the zone and closed in the top X%
-//              (bullish) / bottom X% (bearish) of its own range.
-//   Signal     Strong candle, hammer / shooting star or engulfing in the setup direction.
-//              E  (early):    from the completion candle until the candle that breaks the neckline.
-//              NL (neckline): the candle that closes beyond the neckline or one of the next N candles.
-//   Ends       A close beyond both swings (failed), an MSS, a newer setup, the neckline not broken in time,
-//              or the entry window is over. Only one pattern is current; finished ones fade.
+// RULES, BULLISH (bearish is the mirror). Closed candles only; nothing looks at future candles.
+//   Trend       Structure trend from the BOS + MSS v13 engine below. Bullish: only bottoms. Bearish: only tops.
+//   Candidate   Any candle whose wick LOW is below the lows of the 2 candles before it, while structure is bullish.
+//               Every candidate is tracked on its own. Dropped if a candle closes below its low first.
+//   TB          Temporary bottom: confirmed when 2 later candles (not necessarily in a row) close ABOVE the
+//               candidate's OPEN. Box = candle CLOSE (top) to candle LOW (bottom), drawn from then on.
+//   Move away   After confirmation, one candle has its whole wick above the box top (low > box top).
+//   Tap         After moving away, a candle's low reaches the box top without closing below the box bottom.
+//               TB becomes B1, the tap candle is B2: a double-bottom SETUP, not an entry.
+//   Entry       The tap candle or one of the next 3 candles is a strong bullish candle, hammer or bullish
+//               engulfing, while structure is still bullish. Marked when that candle closes.
+//   Ends        Close below the box bottom: TB removed (before the tap) or setup invalidated (after the tap).
+//               No entry candle in the window: expired. MSS: everything on that side is cancelled.
 
 // ───────────────────────────── Inputs ─────────────────────────────
 grpStr = "Structure (same as BOS + MSS)"
-confirmBars  = input.int(2, "Closes needed to confirm a peak / bottom", minval = 1, maxval = 10, group = grpStr,
+confirmBars = input.int(2, "Closes needed to confirm a peak / bottom", minval = 1, maxval = 10, group = grpStr,
      tooltip = "Use the same value as in SMC Structure: BOS + MSS, so the trend here is the trend you see there.")
-needAfterBrk = input.bool(true, "Swing 1 must form after the last BOS / MSS", group = grpStr,
-     tooltip = "On: the pattern must belong to the pullback that follows the last structure break. Off: swing 1 may be older than the break.")
 
-grpSw = "Swing points"
-swingMethod = input.string("Closes", "Swing detection", options = ["Closes", "Pivot"], group = grpSw,
-     tooltip = "Closes: a bottom is the lowest-low candle after the last peak, confirmed when N candles close above its high (a peak is the mirror). Your structure rule, applied to the smaller swings inside the pullback. Delay: at least N candles.\nPivot: a low with L higher lows before it and R higher lows after it. Delay: exactly R candles.")
-swingCloses = input.int(2, "Closes: candles needed to confirm a swing", minval = 1, maxval = 10, group = grpSw)
-pivL        = input.int(3, "Pivot: candles on the left", minval = 1, maxval = 50, group = grpSw)
-pivR        = input.int(2, "Pivot: candles on the right", minval = 1, maxval = 50, group = grpSw)
+grpTmp = "Temporary bottom / top"
+lowLook  = input.int(2, "Candidate: wick beyond the previous N candles", minval = 1, maxval = 20, group = grpTmp,
+     tooltip = "Bullish: the candle's low is below the lows of the N candles before it. Bearish: its high is above their highs.")
+tbCloses = input.int(2, "Closes beyond the candidate's open to confirm", minval = 1, maxval = 10, group = grpTmp,
+     tooltip = "Bullish: closes ABOVE the candidate's open. Bearish: closes BELOW it. Any later candles, not necessarily in a row.")
+pendMax  = input.int(20, "Drop a candidate not confirmed within (candles)", minval = 1, maxval = 200, group = grpTmp)
+boxMax   = input.int(100, "Temporary box expires without a tap after (candles)", minval = 1, maxval = 2000, group = grpTmp)
+maxAct   = input.int(3, "Max temporary boxes waiting at once (per side)", minval = 1, maxval = 20, group = grpTmp,
+     tooltip = "When a new box would go over this number, the oldest untapped box is removed.")
 
-grpPat = "Double top / bottom"
-tolMode   = input.string("ATR", "Max difference between the 2 swings, in", options = ["ATR", "Percent"], group = grpPat)
-tolAtr    = input.float(0.25, "Max difference (x ATR)", minval = 0.0, step = 0.05, group = grpPat)
-tolPct    = input.float(0.1, "Max difference (% of price)", minval = 0.0, step = 0.01, group = grpPat)
-minBounce = input.float(0.5, "Min neckline height above / below the swings (x ATR)", minval = 0.0, step = 0.1, group = grpPat)
-minSep    = input.int(5, "Min candles from swing 1 to swing 2", minval = 2, maxval = 500, group = grpPat)
-maxSep    = input.int(50, "Max candles from swing 1 to swing 2", minval = 3, maxval = 1000, group = grpPat)
-nlMax     = input.int(20, "Neckline must break within (candles after completion)", minval = 0, maxval = 500, group = grpPat,
-     tooltip = "If no candle closes beyond the neckline within this many candles after the pattern completes, the pattern expires. Early signals are possible until then.")
-atrLen    = input.int(14, "ATR length", minval = 1, maxval = 200, group = grpPat)
-
-grpZone = "Zone"
-zoneType   = input.string("Discount / Premium", "Zone", options = ["Discount / Premium", "Broken level", "Either", "Off"], group = grpZone,
-     tooltip = "Discount / Premium: bullish = from the major low up to the retracement level below; bearish = from that level up to the major high.\nBroken level: the last major high broken upward (bullish) or major low broken downward (bearish), plus / minus the half-width.\nEither: a candle in either zone counts.\nOff: no zone rules.")
-zoneDepth  = input.float(50.0, "Discount / Premium starts at (% retracement)", minval = 0.0, maxval = 100.0, step = 5.0, group = grpZone,
-     tooltip = "50 = equilibrium. 61.8 = only the deeper part of the pullback. 0 = the whole range.")
-lvlWidth   = input.float(0.5, "Broken level: half-width (x ATR)", minval = 0.0, step = 0.1, group = grpZone)
-needInZone = input.bool(true, "Pattern must touch the zone", group = grpZone,
-     tooltip = "Swing 1 or swing 2 candle must overlap the zone.")
-needReject = input.bool(true, "Require zone rejection", group = grpZone,
-     tooltip = "A candle from swing 2 up to the signal candle must trade into the zone and close in the top part (bullish) / bottom part (bearish) of its own range.")
-rejPct     = input.float(50.0, "Rejection: close at least this far from the wick end (% of range)", minval = 0.0, maxval = 100.0, step = 5.0, group = grpZone,
-     tooltip = "Bullish: (close - low) / (high - low). Bearish: (high - close) / (high - low). 50 = the candle closed in its upper (lower) half.")
-
-grpEnt = "Entry signal"
-entryMode  = input.string("Both (compare)", "Entry", options = ["Early", "Neckline break", "Both (compare)"], group = grpEnt,
-     tooltip = "Early (E): first signal candle from the completion candle until the neckline breaks.\nNeckline break (NL): first signal candle from the candle that closes beyond the neckline to N candles after it.\nBoth: show both so you can compare them.")
-nlWin      = input.int(3, "Neckline entry: candles after the break to wait for a signal candle", minval = 0, maxval = 50, group = grpEnt)
+grpEnt = "Entry candle"
+entWin     = input.int(3, "Entry window: tap candle + this many candles", minval = 0, maxval = 20, group = grpEnt,
+     tooltip = "3 = the tap candle or one of the 3 candles after it. No entry candle by then = expired.")
+needOut    = input.bool(false, "Entry candle must close outside the box", group = grpEnt,
+     tooltip = "Bullish: close above the box top. Bearish: close below the box bottom.")
 useStrong  = input.bool(true, "Strong candle", group = grpEnt)
 useHam     = input.bool(true, "Hammer / shooting star", group = grpEnt)
 useEng     = input.bool(true, "Engulfing", group = grpEnt)
@@ -81,22 +53,26 @@ pinWick    = input.float(60.0, "Hammer / star: min long wick (% of range)", minv
 pinOpp     = input.float(20.0, "Hammer / star: max opposite wick (% of range)", minval = 0.0, maxval = 100.0, step = 5.0, group = grpEnt)
 minSize    = input.float(0.5, "Hammer / star / engulfing: min range (x ATR)", minval = 0.0, step = 0.1, group = grpEnt)
 engCover   = input.string("Body", "Engulfing must cover the previous candle's", options = ["Body", "Whole candle"], group = grpEnt)
+atrLen     = input.int(14, "ATR length", minval = 1, maxval = 200, group = grpEnt)
+
+grpZone = "Zone filter (optional)"
+zoneType  = input.string("Off", "Box must overlap", options = ["Off", "Discount / Premium", "Broken level", "Either"], group = grpZone,
+     tooltip = "Off: any box in the trend direction. Discount / Premium: bullish = from the major low up to the retracement level below; bearish = from that level up to the major high. Broken level: the last broken major high (bullish) / major low (bearish) plus / minus the half-width. Checked when the box is confirmed.")
+zoneDepth = input.float(50.0, "Discount / Premium starts at (% retracement)", minval = 0.0, maxval = 100.0, step = 5.0, group = grpZone)
+lvlWidth  = input.float(0.5, "Broken level: half-width (x ATR)", minval = 0.0, step = 0.1, group = grpZone)
 
 grpDisp = "Display"
-showLegs   = input.bool(true, "Pattern lines and swing points", group = grpDisp)
-showNeck   = input.bool(true, "Neckline", group = grpDisp)
-showPatLbl = input.bool(true, "Pattern labels (DB / DT)", group = grpDisp)
-showSig    = input.bool(true, "Entry signal labels", group = grpDisp)
-patScope   = input.string("Setups only", "Patterns to draw", options = ["Setups only", "All (others in gray)"], group = grpDisp,
-     tooltip = "All: also draws double tops / bottoms that fail the trend, break or zone rule, in gray, with the reason in the tooltip.")
-histPat    = input.int(15, "Past patterns to keep", minval = 0, maxval = 60, group = grpDisp)
-histSig    = input.int(100, "Past signal labels to keep", minval = 1, maxval = 250, group = grpDisp)
-zoneShow   = input.string("Current", "Zone", options = ["Current", "History", "Off"], group = grpDisp,
-     tooltip = "Current: a box for the zone in effect now. History: a band showing the zone that was in effect on every candle (use it to check old signals). Off: not drawn; the zone rules still apply.")
-showBox    = input.bool(true, "Status box", group = grpDisp)
-bullCol    = input.color(#089981, "Bullish", group = grpDisp)
-bearCol    = input.color(#F23645, "Bearish", group = grpDisp)
-grayCol    = input.color(color.gray, "Not a setup", group = grpDisp)
+showTemp = input.bool(true, "Temporary boxes (TB / TT)", group = grpDisp)
+showPts  = input.bool(true, "B1 / B2 and T1 / T2 labels", group = grpDisp)
+showSig  = input.bool(true, "Entry signal labels", group = grpDisp)
+histN    = input.int(20, "Past setups to keep", minval = 0, maxval = 60, group = grpDisp,
+     tooltip = "Tapped setups that finished: entry, invalidated, expired or cancelled.")
+histSig  = input.int(100, "Past entry labels to keep", minval = 1, maxval = 250, group = grpDisp)
+zoneShow = input.string("Current", "Zone (when the filter is on)", options = ["Current", "History", "Off"], group = grpDisp)
+showBox  = input.bool(true, "Status box", group = grpDisp)
+bullCol  = input.color(#089981, "Bullish", group = grpDisp)
+bearCol  = input.color(#F23645, "Bearish", group = grpDisp)
+grayCol  = input.color(color.gray, "Invalidated / expired / cancelled", group = grpDisp)
 
 grpAl = "Alerts"
 useAlertFn = input.bool(true, "Also send alert() messages", group = grpAl,
@@ -234,50 +210,24 @@ float body   = math.abs(close - open)
 float upW    = high - math.max(open, close)
 float dnW    = math.min(open, close) - low
 bool  sizeOk = not na(atrRef) and rng > 0
-bool  wholeEng   = engCover == "Whole candle"
-bool  bullStrong = useStrong and sizeOk and close > open and rng >= strongSize * atrRef and body >= strongBody / 100 * rng
-bool  bearStrong = useStrong and sizeOk and close < open and rng >= strongSize * atrRef and body >= strongBody / 100 * rng
-bool  hammer     = useHam and sizeOk and rng >= minSize * atrRef and dnW >= pinWick / 100 * rng and upW <= pinOpp / 100 * rng
-bool  star       = useHam and sizeOk and rng >= minSize * atrRef and upW >= pinWick / 100 * rng and dnW <= pinOpp / 100 * rng
+bool  wholeEng    = engCover == "Whole candle"
+bool  bullStrong  = useStrong and sizeOk and close > open and rng >= strongSize * atrRef and body >= strongBody / 100 * rng
+bool  bearStrong  = useStrong and sizeOk and close < open and rng >= strongSize * atrRef and body >= strongBody / 100 * rng
+bool  hammer      = useHam and sizeOk and rng >= minSize * atrRef and dnW >= pinWick / 100 * rng and upW <= pinOpp / 100 * rng
+bool  star        = useHam and sizeOk and rng >= minSize * atrRef and upW >= pinWick / 100 * rng and dnW <= pinOpp / 100 * rng
 bool  bullEngBody = close >= open[1] and open <= close[1] and body > math.abs(close[1] - open[1])
 bool  bearEngBody = close <= open[1] and open >= close[1] and body > math.abs(close[1] - open[1])
-bool  bullEng    = useEng and sizeOk and rng >= minSize * atrRef and close > open and close[1] < open[1] and (wholeEng ? close >= high[1] and open <= low[1] : bullEngBody)
-bool  bearEng    = useEng and sizeOk and rng >= minSize * atrRef and close < open and close[1] > open[1] and (wholeEng ? close <= low[1] and open >= high[1] : bearEngBody)
-string bullType  = bullEng ? "Bullish engulfing" : hammer ? "Hammer" : bullStrong ? "Strong bullish candle" : ""
-string bearType  = bearEng ? "Bearish engulfing" : star ? "Shooting star" : bearStrong ? "Strong bearish candle" : ""
+bool  bullEng     = useEng and sizeOk and rng >= minSize * atrRef and close > open and close[1] < open[1] and (wholeEng ? close >= high[1] and open <= low[1] : bullEngBody)
+bool  bearEng     = useEng and sizeOk and rng >= minSize * atrRef and close < open and close[1] > open[1] and (wholeEng ? close <= low[1] and open >= high[1] : bearEngBody)
+string bullType   = bullEng ? "Bullish engulfing" : hammer ? "Hammer" : bullStrong ? "Strong bullish candle" : ""
+string bearType   = bearEng ? "Bearish engulfing" : star ? "Shooting star" : bearStrong ? "Strong bearish candle" : ""
 
-float pvLo = ta.pivotlow(low, pivL, pivR)
-float pvHi = ta.pivothigh(high, pivL, pivR)
+// Lowest low / highest high of the N candles before this one, for new candidates
+float prevLows  = ta.lowest(low, lowLook)[1]
+float prevHighs = ta.highest(high, lowLook)[1]
 
-// ───────────────────────────── Candle buffer (closed candles) ─────────────────────────────
-var array<float> bH = array.new<float>()
-var array<float> bL = array.new<float>()
-var array<float> bC = array.new<float>()
-if barstate.isconfirmed
-    bH.push(high)
-    bL.push(low)
-    bC.push(close)
-    if bH.size() > 3000
-        bH.shift()
-        bL.shift()
-        bC.shift()
-
-// Buffer position of candle k, -1 if it is not stored
-bufAt(int k) =>
-    int i = bH.size() - 1 - (bar_index - k)
-    i >= 0 and k <= bar_index ? i : -1
-
-hAt(int k) =>
-    int i = bufAt(k)
-    i >= 0 ? bH.get(i) : na
-
-lAt(int k) =>
-    int i = bufAt(k)
-    i >= 0 ? bL.get(i) : na
-
-// ───────────────────────────── Breaks, leg extremes, broken levels ─────────────────────────────
+// ───────────────────────────── Breaks, leg extremes, broken levels (for the zone filter) ─────────────────────────────
 var int   prevTrend  = 0
-var int   lastBrkBar = na
 var float legHi      = na    // highest high since the last break
 var float legLo      = na    // lowest low since the last break
 var float bullLvl    = na    // last major high broken upward
@@ -286,9 +236,8 @@ var float bearLvl    = na    // last major low broken downward
 var int   bearLvlBar = na
 if barstate.isconfirmed
     if brk != 0 or trend != prevTrend
-        lastBrkBar := bar_index
-        legHi      := high
-        legLo      := low
+        legHi := high
+        legLo := low
     else
         legHi := na(legHi) ? high : math.max(legHi, high)
         legLo := na(legLo) ? low : math.min(legLo, low)
@@ -300,8 +249,7 @@ if barstate.isconfirmed
         bearLvlBar := brkBar
 
 // ───────────────────────────── Zone ─────────────────────────────
-// z* = computed at the last close. e* = the zone in effect for THIS candle (computed at the previous close),
-// which is the zone that was on the chart while this candle was forming.
+// z* = computed at the last close. e* = the zone in effect for THIS candle (computed at the previous close).
 var int   zDir = 0
 var float zT1  = na    // discount / premium
 var float zB1  = na
@@ -318,394 +266,255 @@ bool  useRange = zoneType == "Discount / Premium" or zoneType == "Either"
 bool  useLevel = zoneType == "Broken level" or zoneType == "Either"
 bool  zoneOn   = zoneType != "Off"
 
-// Does a candle with this high / low overlap the zone in effect for direction d?
+// Does a price span (hh..ll) overlap the zone in effect for direction d?
 inZone(int d, float hh, float ll) =>
     bool a = useRange and not na(eT1) and ll <= eT1 and hh >= eB1
     bool b = useLevel and not na(eT2) and ll <= eT2 and hh >= eB2
     d == eDir and (a or b)
 
-zoneTxt(int d) =>
-    string s = ""
-    if useRange and not na(eT1)
-        s := (d == 1 ? "discount " : "premium ") + str.tostring(eB1, format.mintick) + " - " + str.tostring(eT1, format.mintick)
-    if useLevel and not na(eT2)
-        s := s + (s == "" ? "" : " | ") + "broken level " + str.tostring(eB2, format.mintick) + " - " + str.tostring(eT2, format.mintick)
-    s == "" ? "none" : s
+// ───────────────────────────── Candidates and setups ─────────────────────────────
+// A candidate waiting for its confirming closes
+type Cand
+    int   dir                 // 1 = bottom, -1 = top
+    int   bar
+    float op                  // the candle's open: the confirmation level
+    float top                 // box top:    bottom = close, top = high
+    float bot                 // box bottom: bottom = low,   top = close
+    int   cnt = 0
 
-// ───────────────────────────── Swing points (Closes method) ─────────────────────────────
-// Same tracker as the structure engine, with its own number of confirming closes
-method zstep(Trk t, int k, float h, float l, float c) =>
-    if t.isHigh
-        if na(t.bar) or h > t.ext
-            t.bar := k
-            t.ext := h
-            t.ref := l
-            t.cnt := 0
-        else if t.cnt < swingCloses and c < t.ref
-            t.cnt := t.cnt + 1
-    else
-        if na(t.bar) or l < t.ext
-            t.bar := k
-            t.ext := l
-            t.ref := h
-            t.cnt := 0
-        else if t.cnt < swingCloses and c > t.ref
-            t.cnt := t.cnt + 1
-    t
+// A confirmed temporary bottom / top and what happens to it
+type Setup
+    int    dir
+    int    b1                 // the temporary bottom / top candle (B1 / T1 once tapped)
+    float  top
+    float  bot
+    int    conf               // candle that confirmed it
+    int    state  = 0         // 0 temporary, 1 moved away, 2 tapped, 3 entry, 4 invalidated, 5 expired, 6 cancelled
+    int    tap                // B2 / T2 candle
+    float  tapExt
+    int    entry
+    string ctype  = ""
+    box    bx
+    label  l1
+    label  l2
 
-method zconf(Trk t) =>
-    not na(t.bar) and t.cnt >= swingCloses
+var array<Cand>  pend = array.new<Cand>()    // candidates waiting for confirmation
+var array<Setup> act  = array.new<Setup>()   // temporary boxes and tapped setups still open
+var array<Setup> hist = array.new<Setup>()   // finished tapped setups still drawn
+var array<label> sigs = array.new<label>()   // entry labels still drawn
 
-// Track again from candle fromBar up to this candle, using the stored candles
-method zrebuild(Trk t, int fromBar) =>
-    t.bar := na
-    t.ext := na
-    t.ref := na
-    t.cnt := 0
-    int iEnd = bH.size() - 1
-    int i0   = math.max(iEnd - (bar_index - fromBar), 0)
-    if iEnd >= 0 and i0 <= iEnd
-        for ii = i0 to iEnd
-            t.zstep(bar_index - (iEnd - ii), bH.get(ii), bL.get(ii), bC.get(ii))
-    t
+stName(Setup s) =>
+    s.state == 0 ? "temporary, waiting for price to move away" : s.state == 1 ? "temporary, waiting for a tap" : s.state == 2 ? "tapped, waiting for an entry candle" : s.state == 3 ? "entry signal" : s.state == 4 ? "invalidated: a candle closed beyond the box" : s.state == 5 ? "expired: no entry candle in the window" : "cancelled: structure changed (MSS)"
 
-var Trk zLo   = Trk.new(false, na, na, na, 0)
-var Trk zHi   = Trk.new(true, na, na, na, 0)
-var int zMode = -1    // -1 = looking for the next bottom, 1 = looking for the next peak
+boxTxt(Setup s) =>
+    string pat = s.dir == 1 ? "DB" : "DT"
+    s.state <= 1 ? (s.dir == 1 ? "TB" : "TT") : s.state == 2 ? pat + " setup" : s.state == 3 ? pat + " ✓" : s.state == 4 ? pat + " ✕" : s.state == 5 ? pat + " expired" : pat + " MSS"
 
-// Confirmed swing points, oldest first
-var array<int>   loBars = array.new<int>()
-var array<float> loPrcs = array.new<float>()
-var array<int>   hiBars = array.new<int>()
-var array<float> hiPrcs = array.new<float>()
+ptTip(Setup s) =>
+    bool   isBull = s.dir == 1
+    string n1     = isBull ? "B1" : "T1"
+    (isBull ? "Double bottom" : "Double top") +
+         "\n" + n1 + (isBull ? " (temporary bottom) low: " : " (temporary top) high: ") + str.tostring(isBull ? s.bot : s.top, format.mintick) +
+         "\nBox: " + str.tostring(s.bot, format.mintick) + " - " + str.tostring(s.top, format.mintick) +
+         "\nConfirmed " + str.tostring(s.conf - s.b1) + " candle(s) after " + n1 +
+         (na(s.tap) ? "" : "\n" + (isBull ? "B2" : "T2") + " tap: " + str.tostring(s.tapExt, format.mintick) + ", " + str.tostring(s.tap - s.b1) + " candles after " + n1) +
+         (s.ctype == "" ? "" : "\nEntry candle: " + s.ctype) +
+         "\nStatus: " + stName(s)
 
-// ───────────────────────────── Patterns ─────────────────────────────
-type Pat
-    int    dir                // 1 = double bottom (bullish), -1 = double top (bearish)
-    int    b1
-    float  p1
-    int    b2
-    float  p2
-    int    nb                 // neckline candle and price
-    float  np
-    int    done               // candle that completed the pattern (confirmed swing 2)
-    bool   setup  = false
-    string note   = ""
-    bool   live   = false     // the one current pattern
-    int    nlBar              // candle that closed beyond the neckline
-    bool   failed = false
-    bool   sigE   = false
-    bool   sigN   = false
-    string endWhy = ""
-    line   lg1
-    line   lg2
-    line   nl
-    label  lb
-    label  m1
-    label  m2
-
-var array<Pat>   past = array.new<Pat>()     // finished patterns still drawn
-var array<label> sigs = array.new<label>()   // signal labels still drawn
-var Pat          cur  = na                    // the current pattern
-
-patColor(Pat p) =>
-    color base = not p.setup ? grayCol : p.dir == 1 ? bullCol : bearCol
-    p.live ? base : color.new(base, 55)
-
-patText(Pat p) =>
-    (p.dir == 1 ? "DB" : "DT") + (not na(p.nlBar) ? " ✓" : "") + (p.failed ? " ✕" : "")
-
-patTip(Pat p) =>
-    string nm = p.dir == 1 ? "Double bottom" : "Double top"
-    string st = p.live ? (na(p.nlBar) ? "current, neckline not broken yet" : "current, neckline broken") : p.endWhy
-    string sg = p.sigE and p.sigN ? "E and NL" : p.sigE ? "E" : p.sigN ? "NL" : "none"
-    nm + (p.setup ? " (setup)" : " (not a setup: " + p.note + ")") +
-         "\nSwing 1: " + str.tostring(p.p1, format.mintick) +
-         "\nSwing 2: " + str.tostring(p.p2, format.mintick) +
-         "\nDifference: " + str.tostring(math.abs(p.p2 - p.p1), format.mintick) +
-         "\nCandles from swing 1 to swing 2: " + str.tostring(p.b2 - p.b1) +
-         "\nNeckline: " + str.tostring(p.np, format.mintick) + (na(p.nlBar) ? " (not broken)" : " (broken by a close)") +
-         "\nCompleted " + str.tostring(p.done - p.b2) + " candle(s) after swing 2" +
-         "\nSignals: " + sg +
-         "\nStatus: " + st
-
-drawPat(Pat p) =>
-    color c = patColor(p)
-    int   w = p.live ? 2 : 1
-    if showLegs
-        p.lg1 := line.new(p.b1, p.p1, p.nb, p.np, color = c, width = w)
-        p.lg2 := line.new(p.nb, p.np, p.b2, p.p2, color = c, width = w)
-        p.m1  := label.new(p.b1, p.p1, "", style = label.style_circle, color = c, size = size.tiny)
-        p.m2  := label.new(p.b2, p.p2, "", style = label.style_circle, color = c, size = size.tiny)
-    if showNeck
-        p.nl := line.new(p.nb, p.np, bar_index, p.np, color = c, width = 1, style = line.style_dotted)
-    if showPatLbl
-        p.lb := label.new(p.b2, p.p2, patText(p), style = p.dir == 1 ? label.style_label_up : label.style_label_down,
-             color = color.new(c, 100), textcolor = c, size = size.small, tooltip = patTip(p))
-    p
-
-restyle(Pat p) =>
-    color c = patColor(p)
-    int   w = p.live ? 2 : 1
-    if not na(p.lg1)
-        line.set_color(p.lg1, c)
-        line.set_width(p.lg1, w)
-    if not na(p.lg2)
-        line.set_color(p.lg2, c)
-        line.set_width(p.lg2, w)
-    if not na(p.m1)
-        label.set_color(p.m1, c)
-    if not na(p.m2)
-        label.set_color(p.m2, c)
-    if not na(p.nl)
-        line.set_color(p.nl, c)
-        line.set_style(p.nl, na(p.nlBar) ? line.style_dotted : line.style_solid)
-    if not na(p.lb)
-        label.set_text(p.lb, patText(p))
-        label.set_textcolor(p.lb, c)
-        label.set_tooltip(p.lb, patTip(p))
-    p
-
-delPat(Pat p) =>
-    line.delete(p.lg1)
-    line.delete(p.lg2)
-    line.delete(p.nl)
-    label.delete(p.lb)
-    label.delete(p.m1)
-    label.delete(p.m2)
-    p
-
-// Keep a finished pattern on the chart; delete the oldest beyond the limit
-archive(Pat p) =>
-    past.push(p)
-    while past.size() > histPat
-        delPat(past.shift())
-    p
-
-endPat(Pat p, string why) =>
-    p.live   := false
-    p.endWhy := why
-    restyle(p)
-    archive(p)
-
-// Candles strictly between b1 and b2: [neckline bar, neckline price, most extreme price on the pattern side]
-scanBetween(bool isTop, int b1, int b2) =>
-    int   rNb  = na
-    float rNp  = na
-    float rExt = na
-    int   i0   = bufAt(b1 + 1)
-    int   i1   = bufAt(b2 - 1)
-    if i0 >= 0 and i1 >= i0
-        for ii = i0 to i1
-            float hh = bH.get(ii)
-            float ll = bL.get(ii)
-            if isTop
-                if na(rNp) or ll < rNp
-                    rNp := ll
-                    rNb := b1 + 1 + (ii - i0)
-                if na(rExt) or hh > rExt
-                    rExt := hh
-            else
-                if na(rNp) or hh > rNp
-                    rNp := hh
-                    rNb := b1 + 1 + (ii - i0)
-                if na(rExt) or ll < rExt
-                    rExt := ll
-    [rNb, rNp, rExt]
-
-// Most recent earlier swing that pairs with the new swing 2. Returns [b1, p1, neckline bar, neckline price], na = none
-findDouble(bool isTop, int b2, float p2, float tolAbs, float bounceAbs) =>
-    array<int>   bs = isTop ? hiBars : loBars
-    array<float> ps = isTop ? hiPrcs : loPrcs
-    int   fB1 = na
-    float fP1 = na
-    int   fNb = na
-    float fNp = na
-    int   m   = bs.size()
-    if m > 0
-        for jj = m - 1 to 0
-            int   b1  = bs.get(jj)
-            float p1  = ps.get(jj)
-            int   sep = b2 - b1
-            if sep > maxSep
-                break
-            if sep >= minSep and math.abs(p2 - p1) <= tolAbs
-                [sNb, sNp, sExt] = scanBetween(isTop, b1, b2)
-                if not na(sNp)
-                    bool noDeeper = isTop ? sExt <= math.max(p1, p2) : sExt >= math.min(p1, p2)
-                    bool bounced  = isTop ? math.min(p1, p2) - sNp >= bounceAbs : sNp - math.max(p1, p2) >= bounceAbs
-                    if noDeeper and bounced
-                        fB1 := b1
-                        fP1 := p1
-                        fNb := sNb
-                        fNp := sNp
-                        break
-    [fB1, fP1, fNb, fNp]
-
-// Newest candle from swing 2 up to this candle that traded into the zone and closed in the top (bullish)
-// or bottom (bearish) part of its range. na = no rejection.
-rejectBar(Pat p) =>
-    int found = na
-    int iNow  = bH.size() - 1
-    int iFrom = math.max(iNow - (bar_index - p.b2), 0)
-    if iNow >= 0 and iFrom <= iNow
-        for ii = iNow to iFrom
-            float hh = bH.get(ii)
-            float ll = bL.get(ii)
-            float cc = bC.get(ii)
-            float rr = hh - ll
-            if rr > 0 and inZone(p.dir, hh, ll)
-                float loc = p.dir == 1 ? (cc - ll) / rr : (hh - cc) / rr
-                if loc >= rejPct / 100
-                    found := bar_index - (iNow - ii)
-                    break
-    found
-
-sigTip(Pat p, string tag, string ctype, int rb) =>
-    bool   isBull = p.dir == 1
-    string kind   = tag == "E" ? "early, before the neckline break" : tag == "NL" ? "after the neckline break" : "early and neckline break on the same candle"
-    string rej    = not zoneOn or not needReject ? "" : "\nRejection candle: " + (rb == bar_index ? "this candle" : str.tostring(bar_index - rb) + " candle(s) ago")
-    (isBull ? "LONG" : "SHORT") + " signal (" + kind + ")" +
-         "\nCandle: " + ctype +
-         "\nPattern: " + (isBull ? "double bottom " : "double top ") + str.tostring(p.p1, format.mintick) + " / " + str.tostring(p.p2, format.mintick) +
-         ", neckline " + str.tostring(p.np, format.mintick) +
-         "\nTrend: " + (isBull ? "bullish" : "bearish") +
-         "\nZone: " + (zoneOn ? zoneTxt(p.dir) : "off") + rej +
+sigTip(Setup s, int cnt) =>
+    bool isBull = s.dir == 1
+    (isBull ? "Potential LONG entry" : "Potential SHORT entry") +
+         "\nCandle: " + s.ctype +
+         "\n" + (isBull ? "Double bottom: B2 tapped the box " : "Double top: T2 tapped the box ") + (s.tap == bar_index ? "on this candle" : str.tostring(bar_index - s.tap) + " candle(s) ago") +
+         "\nBox: " + str.tostring(s.bot, format.mintick) + " - " + str.tostring(s.top, format.mintick) +
+         "\nTrend: " + (isBull ? "bullish" : "bearish") + " (structure)" +
+         (cnt > 1 ? "\n" + str.tostring(cnt) + " setups confirmed on this candle" : "") +
          "\nA marked setup, not a trade instruction."
+
+// Colors and text for the current state
+styleSetup(Setup s) =>
+    color base = s.state >= 4 ? grayCol : s.dir == 1 ? bullCol : bearCol
+    int   bgT  = s.state <= 1 ? 92 : s.state == 2 ? 78 : s.state == 3 ? 80 : 90
+    int   bdT  = s.state <= 1 ? 40 : s.state >= 4 ? 50 : 0
+    if not na(s.bx)
+        box.set_bgcolor(s.bx, color.new(base, bgT))
+        box.set_border_color(s.bx, color.new(base, bdT))
+        box.set_border_style(s.bx, s.state <= 1 ? line.style_dashed : line.style_solid)
+        box.set_border_width(s.bx, s.state == 2 or s.state == 3 ? 2 : 1)
+        box.set_text(s.bx, boxTxt(s))
+        box.set_text_color(s.bx, color.new(base, s.state >= 4 ? 30 : 0))
+    if not na(s.l1)
+        label.set_textcolor(s.l1, base)
+        label.set_tooltip(s.l1, ptTip(s))
+    if not na(s.l2)
+        label.set_textcolor(s.l2, base)
+        label.set_tooltip(s.l2, ptTip(s))
+    s
+
+drawBox(Setup s) =>
+    if na(s.bx)
+        s.bx := box.new(s.b1, s.top, bar_index, s.bot, text = boxTxt(s), text_size = size.small,
+             text_halign = text.align_left, text_valign = s.dir == 1 ? text.align_bottom : text.align_top)
+    styleSetup(s)
+
+drawTap(Setup s) =>
+    drawBox(s)
+    if showPts
+        bool  isBull = s.dir == 1
+        color c      = isBull ? bullCol : bearCol
+        s.l1 := label.new(s.b1, isBull ? s.bot : s.top, isBull ? "B1" : "T1", style = isBull ? label.style_label_up : label.style_label_down,
+             color = color.new(c, 100), textcolor = c, size = size.small)
+        s.l2 := label.new(s.tap, s.tapExt, isBull ? "B2" : "T2", style = isBull ? label.style_label_up : label.style_label_down,
+             color = color.new(c, 100), textcolor = c, size = size.small)
+    styleSetup(s)
+
+delSetup(Setup s) =>
+    box.delete(s.bx)
+    label.delete(s.l1)
+    label.delete(s.l2)
+    s
+
+// A tapped setup is over: keep it on the chart as history
+finish(Setup s, int st) =>
+    s.state := st
+    if not na(s.bx)
+        box.set_right(s.bx, bar_index)
+    styleSetup(s)
+    hist.push(s)
+    while hist.size() > histN
+        delSetup(hist.shift())
+    s
 
 // ───────────────────────────── Main: one pass per closed candle ─────────────────────────────
 bool   bullSig = false
 bool   bearSig = false
-string sigMsg  = ""
-bool   wantE   = entryMode != "Neckline break"
-bool   wantN   = entryMode != "Early"
+Setup  hitBull = na
+Setup  hitBear = na
+int    nBullHit = 0
+int    nBearHit = 0
 
 if barstate.isconfirmed
-    // 1. Swing points confirmed by this candle
-    int   sLoBar = na
-    float sLoP   = na
-    int   sHiBar = na
-    float sHiP   = na
-    if swingMethod == "Pivot"
-        if not na(pvLo)
-            sLoBar := bar_index - pivR
-            sLoP   := pvLo
-        if not na(pvHi)
-            sHiBar := bar_index - pivR
-            sHiP   := pvHi
-    else
-        // Zigzag: bottom, peak, bottom ... each confirmed by closes.
-        // Pass 2 catches a swing that the rebuild in pass 1 already found confirmed.
-        for it = 1 to 2
-            if zMode == -1
-                if it == 1
-                    zLo.zstep(bar_index, high, low, close)
-                if zLo.zconf() and na(sLoBar)
-                    sLoBar := zLo.bar
-                    sLoP   := zLo.ext
-                    zMode  := 1
-                    zHi.zrebuild(zLo.bar + 1)
-            else
-                if it == 1
-                    zHi.zstep(bar_index, high, low, close)
-                if zHi.zconf() and na(sHiBar)
-                    sHiBar := zHi.bar
-                    sHiP   := zHi.ext
-                    zMode  := -1
-                    zLo.zrebuild(zHi.bar + 1)
-
-    // 2. Double bottom (new swing low) / double top (new swing high) completed by this candle
-    for side = 0 to 1
-        bool  isTop = side == 1
-        int   s2Bar = isTop ? sHiBar : sLoBar
-        float s2P   = isTop ? sHiP : sLoP
-        if not na(s2Bar)
-            if not na(atrV)
-                float tolAbs = tolMode == "ATR" ? tolAtr * atrV : tolPct / 100 * close
-                [f1Bar, f1P, fnBar, fnP] = findDouble(isTop, s2Bar, s2P, tolAbs, minBounce * atrV)
-                if not na(f1Bar)
-                    int    d     = isTop ? -1 : 1
-                    bool   okTr  = trend == d
-                    bool   okLeg = not needAfterBrk or (not na(lastBrkBar) and f1Bar > lastBrkBar)
-                    bool   okZn  = not zoneOn or not needInZone or inZone(d, hAt(f1Bar), lAt(f1Bar)) or inZone(d, hAt(s2Bar), lAt(s2Bar))
-                    bool   okPx  = isTop ? close <= math.max(f1P, s2P) : close >= math.min(f1P, s2P)
-                    bool   isSet = okTr and okLeg and okZn and okPx
-                    string why   = not okTr ? "against the structure trend" : not okLeg ? "swing 1 is older than the last BOS / MSS" : not okZn ? "not in the zone" : not okPx ? "already closed beyond both swings" : ""
-                    if isSet or patScope != "Setups only"
-                        Pat pt = Pat.new(dir = d, b1 = f1Bar, p1 = f1P, b2 = s2Bar, p2 = s2P, nb = fnBar, np = fnP,
-                             done = bar_index, setup = isSet, note = why, live = isSet)
-                        if isSet and not na(cur)
-                            endPat(cur, "replaced by a newer pattern")
-                        drawPat(pt)
-                        if isSet
-                            cur := pt
-                        else
-                            pt.endWhy := "not a setup: " + why
-                            archive(pt)
-            // Remember this swing for later patterns
-            if isTop
-                hiBars.push(s2Bar)
-                hiPrcs.push(s2P)
-                if hiBars.size() > 50
-                    hiBars.shift()
-                    hiPrcs.shift()
-            else
-                loBars.push(s2Bar)
-                loPrcs.push(s2P)
-                if loBars.size() > 50
-                    loBars.shift()
-                    loPrcs.shift()
-
-    // 3. The current pattern: neckline, end conditions, entry signal
-    if not na(cur)
-        Pat  q    = cur
-        bool bull = q.dir == 1
-        if na(q.nlBar) and (bull ? close > q.np : close < q.np)
-            q.nlBar := bar_index
-            restyle(q)
-        if not na(q.nl) and (na(q.nlBar) or q.nlBar == bar_index)
-            line.set_x2(q.nl, bar_index)
-        if bull ? close < math.min(q.p1, q.p2) : close > math.max(q.p1, q.p2)
-            q.failed := true
-            endPat(q, "failed: a candle closed beyond both swings")
-            cur := na
-        else if trend != q.dir
-            endPat(q, "cancelled: structure changed (MSS)")
-            cur := na
-        else
-            bool   armE  = wantE and not q.sigE and (na(q.nlBar) or q.nlBar == bar_index)
-            bool   armN  = wantN and not q.sigN and not na(q.nlBar) and bar_index - q.nlBar <= nlWin
-            string ctype = bull ? bullType : bearType
-            if (armE or armN) and ctype != ""
-                int rb = zoneOn and needReject ? rejectBar(q) : bar_index
-                if not na(rb)
-                    q.sigE := q.sigE or armE
-                    q.sigN := q.sigN or armN
-                    string tag  = armE and armN ? "E+NL" : armE ? "E" : "NL"
-                    string what = (bull ? "Long " : "Short ") + tag
-                    if showSig
-                        sigs.push(label.new(bar_index, bull ? low : high, what, yloc = bull ? yloc.belowbar : yloc.abovebar,
-                             style = bull ? label.style_label_up : label.style_label_down, color = bull ? bullCol : bearCol,
-                             textcolor = color.white, size = size.small, tooltip = sigTip(q, tag, ctype, rb)))
-                        if sigs.size() > histSig
-                            label.delete(sigs.shift())
-                    if bull
-                        bullSig := true
+    // 1. Structure flipped: drop everything on the other side
+    if trend != prevTrend
+        if pend.size() > 0
+            for i = pend.size() - 1 to 0
+                Cand cd = pend.get(i)
+                if cd.dir != trend
+                    pend.remove(i)
+        if act.size() > 0
+            for i = act.size() - 1 to 0
+                Setup s = act.get(i)
+                if s.dir != trend
+                    act.remove(i)
+                    if s.state == 2
+                        finish(s, 6)
                     else
-                        bearSig := true
-                    sigMsg := what + " signal on " + syminfo.ticker + " (" + timeframe.period + "): " + ctype + " after a " + (bull ? "double bottom" : "double top") + ", close " + str.tostring(close, format.mintick)
-                    restyle(q)
-            // End of the entry window
-            bool noBreak = na(q.nlBar) and bar_index - q.done >= nlMax
-            bool winOver = not na(q.nlBar) and (not wantN or q.sigN or bar_index - q.nlBar >= nlWin)
-            if noBreak
-                endPat(q, "expired: neckline not broken within " + str.tostring(nlMax) + " candles")
-                cur := na
-            else if winOver
-                endPat(q, "finished: neckline broken, " + (q.sigE or q.sigN ? "signal given" : "no signal candle"))
-                cur := na
+                        delSetup(s)
 
-    // 4. Zone in effect for the next candle
+    // 2. Candidates: confirm with closes beyond their open, drop on a close beyond their wick
+    if pend.size() > 0
+        for i = pend.size() - 1 to 0
+            Cand cd     = pend.get(i)
+            bool isBull = cd.dir == 1
+            bool broke  = isBull ? close < cd.bot : close > cd.top
+            if broke or bar_index - cd.bar > pendMax
+                pend.remove(i)
+            else
+                if isBull ? close > cd.op : close < cd.op
+                    cd.cnt := cd.cnt + 1
+                if cd.cnt >= tbCloses
+                    pend.remove(i)
+                    if not zoneOn or inZone(cd.dir, cd.top, cd.bot)
+                        Setup s = Setup.new(dir = cd.dir, b1 = cd.bar, top = cd.top, bot = cd.bot, conf = bar_index)
+                        if showTemp
+                            drawBox(s)
+                        act.push(s)
+
+    // 3. Temporary boxes and tapped setups
+    if act.size() > 0
+        for i = act.size() - 1 to 0
+            Setup s = act.get(i)
+            if s.conf == bar_index
+                continue
+            bool isBull    = s.dir == 1
+            bool closedOut = isBull ? close < s.bot : close > s.top
+            if s.state <= 1
+                if closedOut or bar_index - s.conf > boxMax
+                    // a close through the box (also on a would-be tap candle) or too old: stop watching it
+                    act.remove(i)
+                    delSetup(s)
+                else if s.state == 0
+                    if isBull ? low > s.top : high < s.bot
+                        s.state := 1
+                else if isBull ? low <= s.top : high >= s.bot
+                    s.state  := 2
+                    s.tap    := bar_index
+                    s.tapExt := isBull ? low : high
+                    drawTap(s)
+            if s.state == 2
+                string ct = isBull ? bullType : bearType
+                bool   outOk = not needOut or (isBull ? close > s.top : close < s.bot)
+                if closedOut
+                    act.remove(i)
+                    finish(s, 4)
+                else if ct != "" and outOk and trend == s.dir
+                    s.entry := bar_index
+                    s.ctype := ct
+                    act.remove(i)
+                    finish(s, 3)
+                    if isBull
+                        bullSig  := true
+                        nBullHit += 1
+                        hitBull  := s
+                    else
+                        bearSig  := true
+                        nBearHit += 1
+                        hitBear  := s
+                else if bar_index - s.tap >= entWin
+                    act.remove(i)
+                    finish(s, 5)
+
+    // 4. Entry labels: one per side per candle
+    if showSig and bullSig
+        sigs.push(label.new(bar_index, low, "Long", yloc = yloc.belowbar, style = label.style_label_up, color = bullCol,
+             textcolor = color.white, size = size.small, tooltip = sigTip(hitBull, nBullHit)))
+    if showSig and bearSig
+        sigs.push(label.new(bar_index, high, "Short", yloc = yloc.abovebar, style = label.style_label_down, color = bearCol,
+             textcolor = color.white, size = size.small, tooltip = sigTip(hitBear, nBearHit)))
+    while sigs.size() > histSig
+        label.delete(sigs.shift())
+
+    // 5. New candidates from this candle (trend direction only)
+    if trend == 1 and not na(prevLows) and low < prevLows
+        pend.push(Cand.new(dir = 1, bar = bar_index, op = open, top = close, bot = low))
+    if trend == -1 and not na(prevHighs) and high > prevHighs
+        pend.push(Cand.new(dir = -1, bar = bar_index, op = open, top = high, bot = close))
+    while pend.size() > 60
+        pend.shift()
+
+    // 6. Too many temporary boxes on one side: remove the oldest untapped ones
+    if act.size() > 0
+        int nB = 0
+        int nT = 0
+        for i = act.size() - 1 to 0
+            Setup s = act.get(i)
+            if s.state <= 1
+                if s.dir == 1
+                    nB += 1
+                else
+                    nT += 1
+                if (s.dir == 1 ? nB : nT) > maxAct
+                    act.remove(i)
+                    delSetup(s)
+
+    // 7. Open boxes run to this candle
+    if act.size() > 0
+        for i = 0 to act.size() - 1
+            Setup s = act.get(i)
+            if not na(s.bx)
+                box.set_right(s.bx, bar_index)
+
+    // 8. Zone in effect for the next candle
     zDir := trend
     zT1  := na
     zB1  := na
@@ -735,8 +544,7 @@ if barstate.isconfirmed
             zS2 := bearLvlBar
     prevTrend := trend
 
-// ───────────────────────────── Zone drawing ─────────────────────────────
-// History: the zone that was in effect on each candle (gap where the trend flips)
+// ───────────────────────────── Zone drawing (only when the zone filter is on) ─────────────────────────────
 bool  histZone = zoneShow == "History" and zoneOn
 bool  gapBar   = eDir != eDir[1]
 color zCol     = eDir == 1 ? bullCol : bearCol
@@ -747,7 +555,6 @@ pLt = plot(histZone and useLevel and not gapBar ? eT2 : na, "Level zone top", co
 pLb = plot(histZone and useLevel and not gapBar ? eB2 : na, "Level zone bottom", color = color.new(zCol, 40), style = plot.style_linebr, display = display.pane)
 fill(pLt, pLb, color = color.new(zCol, 80), title = "Level zone fill")
 
-// Current: one box per zone, for the candle that is forming now
 var box zBox1 = na
 var box zBox2 = na
 if barstate.islast
@@ -758,10 +565,10 @@ if barstate.islast
     if zoneShow == "Current" and zoneOn and zDir != 0
         color zc = zDir == 1 ? bullCol : bearCol
         if useRange and not na(zT1)
-            zBox1 := box.new(nz(zS1, bar_index - 20), zT1, bar_index + 10, zB1, border_color = color.new(zc, 70), bgcolor = color.new(zc, 88),
+            zBox1 := box.new(nz(zS1, bar_index - 20), zT1, bar_index + 10, zB1, border_color = color.new(zc, 70), bgcolor = color.new(zc, 94),
                  text = zDir == 1 ? "Discount" : "Premium", text_color = color.new(zc, 30), text_size = size.small, text_halign = text.align_right)
         if useLevel and not na(zT2)
-            zBox2 := box.new(nz(zS2, bar_index - 20), zT2, bar_index + 10, zB2, border_color = color.new(zc, 50), bgcolor = color.new(zc, 80),
+            zBox2 := box.new(nz(zS2, bar_index - 20), zT2, bar_index + 10, zB2, border_color = color.new(zc, 50), bgcolor = color.new(zc, 88),
                  text = "Broken level", text_color = color.new(zc, 30), text_size = size.small, text_halign = text.align_right)
 
 // ───────────────────────────── Status box ─────────────────────────────
@@ -769,27 +576,32 @@ var table stBox = table.new(position.bottom_right, 2, 4, border_width = 1)
 if barstate.islast and showBox
     color  hd     = color.new(color.blue, 20)
     color  dk     = color.new(color.black, 30)
-    bool   rngIn  = useRange and not na(zT1) and low <= zT1 and high >= zB1
-    bool   lvlIn  = useLevel and not na(zT2) and low <= zT2 and high >= zB2
-    string znTxt  = not zoneOn ? "Off" : rngIn or lvlIn ? "Price in zone" : "Not in zone"
-    string trTxt  = trend == 1 ? "Bullish ▲" : trend == -1 ? "Bearish ▼" : "—"
+    string trTxt  = trend == 1 ? "Bullish ▲ (bottoms)" : trend == -1 ? "Bearish ▼ (tops)" : "—"
     color  trBg   = trend == 1 ? color.new(bullCol, 15) : trend == -1 ? color.new(bearCol, 15) : color.new(color.gray, 30)
+    int    nTemp  = 0
     string setTxt = "None"
     color  setBg  = color.new(color.gray, 30)
-    if not na(cur)
-        setTxt := (cur.dir == 1 ? "DB" : "DT") + (na(cur.nlBar) ? " · neckline not broken" : " ✓ neckline broken") + (cur.sigE or cur.sigN ? " · signal given" : "")
-        setBg  := color.new(cur.dir == 1 ? bullCol : bearCol, 15)
+    if act.size() > 0
+        for i = 0 to act.size() - 1
+            Setup s = act.get(i)
+            if s.state <= 1
+                nTemp += 1
+            else if s.state == 2
+                setTxt := (s.dir == 1 ? "DB tapped" : "DT tapped") + ", candle " + str.tostring(bar_index - s.tap + 1) + " of " + str.tostring(entWin + 1)
+                setBg  := color.new(s.dir == 1 ? bullCol : bearCol, 15)
     table.cell(stBox, 0, 0, "Pullback entry", text_color = color.white, bgcolor = hd, text_size = size.small)
-    table.cell(stBox, 1, 0, "v1", text_color = color.white, bgcolor = hd, text_size = size.small)
+    table.cell(stBox, 1, 0, "v2", text_color = color.white, bgcolor = hd, text_size = size.small)
     table.cell(stBox, 0, 1, "Trend", text_color = color.white, bgcolor = dk, text_size = size.small)
     table.cell(stBox, 1, 1, trTxt, text_color = color.white, bgcolor = trBg, text_size = size.small)
-    table.cell(stBox, 0, 2, "Zone", text_color = color.white, bgcolor = dk, text_size = size.small)
-    table.cell(stBox, 1, 2, znTxt, text_color = color.white, bgcolor = color.new(color.gray, 30), text_size = size.small)
+    table.cell(stBox, 0, 2, "Waiting boxes", text_color = color.white, bgcolor = dk, text_size = size.small)
+    table.cell(stBox, 1, 2, str.tostring(nTemp), text_color = color.white, bgcolor = color.new(color.gray, 30), text_size = size.small)
     table.cell(stBox, 0, 3, "Setup", text_color = color.white, bgcolor = dk, text_size = size.small)
     table.cell(stBox, 1, 3, setTxt, text_color = color.white, bgcolor = setBg, text_size = size.small)
 
 // ──────────────────────────── Alerts (closed candles only) ──────────────────────────────
 alertcondition(bullSig, "Bullish entry signal", "Bullish pullback entry signal on {{ticker}} ({{interval}}), close {{close}}")
 alertcondition(bearSig, "Bearish entry signal", "Bearish pullback entry signal on {{ticker}} ({{interval}}), close {{close}}")
-if useAlertFn and (bullSig or bearSig)
-    alert(sigMsg, alert.freq_once_per_bar_close)
+if useAlertFn and bullSig
+    alert("Long signal on " + syminfo.ticker + " (" + timeframe.period + "): " + hitBull.ctype + " after a double-bottom tap, close " + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)
+if useAlertFn and bearSig
+    alert("Short signal on " + syminfo.ticker + " (" + timeframe.period + "): " + hitBear.ctype + " after a double-top tap, close " + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)
