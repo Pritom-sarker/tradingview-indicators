@@ -20,11 +20,11 @@ The trend comes from the **same engine as [Market Structure: BOS + MSS](../marke
 
 | | Bullish structure | Bearish structure |
 |---|---|---|
-| Double bottoms and double tops **marked** | Both (setting **Mark double tops and bottoms in both trends**, on) | Both |
+| Patterns **marked** | Double bottoms only | Double tops only |
 | **Entry signals** | `Long` only | `Short` only |
 
 A tapped pattern against the trend never gives an entry. If a qualifying candle came anyway, its tooltip says so.
-With the setting off, only bottoms are looked for in a bullish structure and only tops in a bearish one, and an MSS drops the other side.
+An MSS drops everything on the old side. The setting **Mark double tops and bottoms in both trends** (off) marks both sides in any trend; entries still need the trend, and the waiting box shown is the newest one on the trend side.
 Keep **Closes needed to confirm a peak / bottom** the same in both indicators. If the structure rules change, this copy has to be updated too.
 
 ## 2. Bullish setup, step by step
@@ -35,7 +35,7 @@ Bearish is the mirror: swap low ↔ high, above ↔ below, and the box is the to
 |---|---|---|
 | **Candidate** | A candle's **wick low** is below the lows of the **2 candles before it**. Every candidate is tracked on its own. It is dropped if a candle **closes below its low**, or if it is not confirmed within 20 candles | Nothing yet |
 | **Temporary bottom (TB)** | The **2 candles right after** the candidate (the setting, the candidate itself not counted) each **close above the box top without touching the box, wick included**. If a candle touches the box before that, the candidate is **invalid** (not reset) and can never give a signal | Dashed box over the candle's **lower wick**: from its lower body edge, `min(open, close)` (top), down to its **low** (bottom), labelled `TB` |
-| **Tap = double-bottom setup** | From the candle **after** confirmation, a candle's **low reaches the box top** and it does **not** close below the box bottom. TB becomes **B1** and the tap candle becomes **B2** | Solid box `DB setup`, labels `B1` and `B2` |
+| **Tap = double-bottom setup** | From the candle **after** confirmation, a candle's **low reaches the box top, or comes within 0.1 × ATR of it** (tap tolerance) and it does **not** close below the box bottom. TB becomes **B1** and the tap candle becomes **B2** | Solid box `DB setup`, labels `B1` and `B2` |
 | **Entry** | The **tap candle or one of the next 3 candles** is a strong bullish candle, hammer or bullish engulfing, and structure is still bullish | Green `Long` label under that candle, box `DB ✓` |
 
 **How boxes and setups end:**
@@ -97,6 +97,8 @@ Hover `B1` / `B2` and the `Long` / `Short` labels to see prices, timing, the ent
 | | Candles in a row to confirm (clear of the box) | `2` |
 | | Drop a candidate not confirmed within (candles) | `20` |
 | | Temporary box expires without a tap after (candles) | `100` |
+| | Mark double tops and bottoms in both trends | Off |
+| | Tap tolerance (× ATR) | `0.1` |
 | | Max temporary boxes waiting at once (per side) | `3` |
 | Entry candle | Entry window: tap candle + this many candles | `3` |
 | | Entry candle must close outside the box | Off |
@@ -118,7 +120,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 ## How to test it
 
-1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v6`.
+1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v7`.
 2. **History.** For each `Long` / `Short`, check the trend, the `B1` box (lower wick of the B1 candle), the move away, the `B2` tap and the entry candle.
 3. **Bar Replay.** Step one candle at a time. A `TB` box should appear only when the 2nd confirming candle closes, `B2` when the tap candle closes,
    and `Long` when the entry candle closes. Exit replay and check that the same signals are on the normal chart.
@@ -128,6 +130,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 | Version | Notes |
 |---|---|
+| `v7` | Back to trend side only by default (bottoms in an uptrend, tops in a downtrend); the waiting box shown is the newest on the trend side. Tap tolerance 0.1 × ATR so a wick a few ticks short of a thin B1 box still counts |
 | `v6` | Double tops / bottoms marked in both trends (entries still need the trend). Debug numbers 1, 2 … under / over each candle that counts toward a confirmation, ✕ where a candidate was dropped |
 | `v5` | Confirmation fixed: the N candles right after the candidate must each close beyond the box without touching it (wick included); a touch before N invalidates the candidate. The tap can come from the next candle on |
 | `v4` | Display only: just the newest waiting temporary box is drawn; temporary points that end without a tap leave a small `DB` / `DT` text instead of a box. Detection unchanged |
