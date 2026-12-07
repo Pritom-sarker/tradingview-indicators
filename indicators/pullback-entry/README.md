@@ -28,12 +28,12 @@ the same in both indicators. If the structure rules change, this copy has to be 
 
 ## 2. Bullish setup, step by step
 
-Bearish is the mirror: swap low ↔ high, above ↔ below, and the box runs from the top candle's **close** up to its **high**.
+Bearish is the mirror: swap low ↔ high, above ↔ below, and the box is the top candle's **upper wick**: from its upper body edge, `max(open, close)`, up to its **high**.
 
 | Step | Rule (defaults) | On the chart |
 |---|---|---|
 | **Candidate** | Structure is bullish and a candle's **wick low** is below the lows of the **2 candles before it**. Every candidate is tracked on its own. It is dropped if a candle **closes below its low**, or if it is not confirmed within 20 candles | Nothing yet |
-| **Temporary bottom (TB)** | **2 later candles close above the candidate's open**. They do not have to be in a row | Dashed box from the candle's **close** (top) to its **low** (bottom), labelled `TB` |
+| **Temporary bottom (TB)** | **2 later candles close above the candidate's open**. They do not have to be in a row | Dashed box over the candle's **lower wick**: from its lower body edge, `min(open, close)` (top), down to its **low** (bottom), labelled `TB` |
 | **Move away** | After confirmation, **one candle has its whole wick above the box top** (low > box top) | Same box |
 | **Tap = double-bottom setup** | After moving away, a candle's **low reaches the box top** and it does **not** close below the box bottom. TB becomes **B1** and the tap candle becomes **B2** | Solid box `DB setup`, labels `B1` and `B2` |
 | **Entry** | The **tap candle or one of the next 3 candles** is a strong bullish candle, hammer or bullish engulfing, and structure is still bullish | Green `Long` label under that candle, box `DB ✓` |
@@ -81,6 +81,7 @@ entry window of a tapped setup. Optional: **Entry candle must close outside the 
 | Solid box `DB setup` / `DT setup`, labels `B1` `B2` / `T1` `T2` | Tapped, waiting for an entry candle |
 | Box `DB ✓` / `DT ✓` + green `Long` / red `Short` | Entry signal on that candle |
 | Gray box `✕` / `expired` / `MSS` | Invalidated, expired or cancelled setup |
+| History | Every finished setup keeps its box, up to TradingView's limit of 500 boxes. The newest ~190 also keep their `B1` / `B2` labels (500-label limit) |
 | Box, bottom right | Trend, number of waiting boxes, the tapped setup (candle x of 4), and the version |
 
 Hover `B1` / `B2` and the `Long` / `Short` labels to see prices, timing, the entry candle type and the status.
@@ -105,7 +106,7 @@ Hover `B1` / `B2` and the `Long` / `Short` labels to see prices, timing, the ent
 | | ATR length | `14` |
 | Zone filter | Box must overlap | `Off` (or discount / premium, broken level, either) |
 | Display | Temporary boxes / B1 B2 labels / Entry labels / Status box | On |
-| | Past setups to keep / Past entry labels to keep | `20` / `100` |
+| | Past setups to keep / Past entry labels to keep | `500` (all) / `100` |
 
 ## Alerts
 
@@ -114,8 +115,8 @@ For one alert with the details in the message, use **Any alert() function call**
 
 ## How to test it
 
-1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v2`.
-2. **History.** For each `Long` / `Short`, check the trend, the `B1` box (close to low of the B1 candle), the move away, the `B2` tap and the entry candle.
+1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v3`.
+2. **History.** For each `Long` / `Short`, check the trend, the `B1` box (lower wick of the B1 candle), the move away, the `B2` tap and the entry candle.
 3. **Bar Replay.** Step one candle at a time. A `TB` box should appear only when the 2nd confirming candle closes, `B2` when the tap candle closes,
    and `Long` when the entry candle closes. Exit replay and check that the same signals are on the normal chart.
 4. **Live.** On a 1m or 5m chart, nothing should appear while a candle is still forming.
@@ -124,6 +125,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 | Version | Notes |
 |---|---|
+| `v3` | Box = the wick only (DB: low to `min(open, close)`, DT: `max(open, close)` to high). All finished setups stay on the chart up to TradingView's 500-box limit |
 | `v2` | New logic: temporary bottom / top box (close to wick), confirmation by 2 closes beyond the open, move away, tap = B2, entry candle within the tap candle + 3. Several boxes tracked at once |
 | `v1` | Double top / bottom from confirmed zigzag swings with tolerance, neckline and early / neckline entries |
 

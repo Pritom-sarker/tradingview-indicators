@@ -3,8 +3,8 @@
 // The structure engine is copied without changes from "SMC Structure: BOS + MSS" v13
 // (rebuilt from the original fractal BOS/MSS script by hasibnadim0).
 //@version=6
-indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v2", overlay = true,
-     max_lines_count = 50, max_labels_count = 500, max_boxes_count = 300)
+indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v3", overlay = true,
+     max_lines_count = 50, max_labels_count = 500, max_boxes_count = 500)
 
 // WHAT IT DOES
 //   Marks double-bottom (double-top) setups in pullbacks of a bullish (bearish) structure and the candle that
@@ -15,7 +15,8 @@ indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v2",
 //   Candidate   Any candle whose wick LOW is below the lows of the 2 candles before it, while structure is bullish.
 //               Every candidate is tracked on its own. Dropped if a candle closes below its low first.
 //   TB          Temporary bottom: confirmed when 2 later candles (not necessarily in a row) close ABOVE the
-//               candidate's OPEN. Box = candle CLOSE (top) to candle LOW (bottom), drawn from then on.
+//               candidate's OPEN. Box = the candle's lower wick: lower body edge min(open, close) (top) to
+//               its LOW (bottom), drawn from then on. Top: upper wick, high to max(open, close).
 //   Move away   After confirmation, one candle has its whole wick above the box top (low > box top).
 //   Tap         After moving away, a candle's low reaches the box top without closing below the box bottom.
 //               TB becomes B1, the tap candle is B2: a double-bottom SETUP, not an entry.
@@ -65,8 +66,8 @@ grpDisp = "Display"
 showTemp = input.bool(true, "Temporary boxes (TB / TT)", group = grpDisp)
 showPts  = input.bool(true, "B1 / B2 and T1 / T2 labels", group = grpDisp)
 showSig  = input.bool(true, "Entry signal labels", group = grpDisp)
-histN    = input.int(20, "Past setups to keep", minval = 0, maxval = 60, group = grpDisp,
-     tooltip = "Tapped setups that finished: entry, invalidated, expired or cancelled.")
+histN    = input.int(500, "Past setups to keep", minval = 0, maxval = 500, group = grpDisp,
+     tooltip = "Tapped setups that finished: entry, invalidated, expired or cancelled. 500 = all of them, up to TradingView's limit of 500 boxes; only beyond that limit is the oldest box removed. B1 / B2 labels stay on the newest ones that fit in the 500-label limit.")
 histSig  = input.int(100, "Past entry labels to keep", minval = 1, maxval = 250, group = grpDisp)
 zoneShow = input.string("Current", "Zone (when the filter is on)", options = ["Current", "History", "Off"], group = grpDisp)
 showBox  = input.bool(true, "Status box", group = grpDisp)
@@ -77,6 +78,11 @@ grayCol  = input.color(color.gray, "Invalidated / expired / cancelled", group = 
 grpAl = "Alerts"
 useAlertFn = input.bool(true, "Also send alert() messages", group = grpAl,
      tooltip = "For an alert with the condition 'Any alert() function call'. The two alert conditions 'Bullish entry signal' and 'Bearish entry signal' work without this.")
+
+// Drawing limits (TradingView allows 500 boxes and 500 labels per script).
+// Reserve room for open setups (up to 2 x maxAct waiting + 2 x maxAct tapped, each 1 box and 2 labels) and the 2 zone boxes.
+int boxCap = math.max(0, math.min(histN, 500 - 4 * maxAct - 2))
+int lblCap = math.max(0, math.floor((500 - histSig - 8 * maxAct) / 2.0))   // past setups that keep their B1 / B2 labels
 
 // ───────────── Structure engine: copied unchanged from SMC Structure: BOS + MSS v13 ─────────────
 // Tracks the most extreme candle since an anchor bar and counts the closes that confirm it
@@ -278,8 +284,8 @@ type Cand
     int   dir                 // 1 = bottom, -1 = top
     int   bar
     float op                  // the candle's open: the confirmation level
-    float top                 // box top:    bottom = close, top = high
-    float bot                 // box bottom: bottom = low,   top = close
+    float top                 // box top:    bottom = lower body edge min(open, close), top = high
+    float bot                 // box bottom: bottom = low, top = upper body edge max(open, close)
     int   cnt = 0
 
 // A confirmed temporary bottom / top and what happens to it
@@ -381,8 +387,17 @@ finish(Setup s, int st) =>
         box.set_right(s.bx, bar_index)
     styleSetup(s)
     hist.push(s)
-    while hist.size() > histN
+    // Only past the platform limit: the oldest box goes
+    while hist.size() > boxCap
         delSetup(hist.shift())
+    // Past the label limit: the oldest setup still labelled keeps its box but loses its B1 / B2 labels
+    int j = hist.size() - 1 - lblCap
+    if j >= 0
+        Setup o = hist.get(j)
+        label.delete(o.l1)
+        label.delete(o.l2)
+        o.l1 := na
+        o.l2 := na
     s
 
 // ───────────────────────────── Main: one pass per closed candle ─────────────────────────────
@@ -486,9 +501,9 @@ if barstate.isconfirmed
 
     // 5. New candidates from this candle (trend direction only)
     if trend == 1 and not na(prevLows) and low < prevLows
-        pend.push(Cand.new(dir = 1, bar = bar_index, op = open, top = close, bot = low))
+        pend.push(Cand.new(dir = 1, bar = bar_index, op = open, top = math.min(open, close), bot = low))
     if trend == -1 and not na(prevHighs) and high > prevHighs
-        pend.push(Cand.new(dir = -1, bar = bar_index, op = open, top = high, bot = close))
+        pend.push(Cand.new(dir = -1, bar = bar_index, op = open, top = high, bot = math.max(open, close)))
     while pend.size() > 60
         pend.shift()
 
@@ -590,7 +605,7 @@ if barstate.islast and showBox
                 setTxt := (s.dir == 1 ? "DB tapped" : "DT tapped") + ", candle " + str.tostring(bar_index - s.tap + 1) + " of " + str.tostring(entWin + 1)
                 setBg  := color.new(s.dir == 1 ? bullCol : bearCol, 15)
     table.cell(stBox, 0, 0, "Pullback entry", text_color = color.white, bgcolor = hd, text_size = size.small)
-    table.cell(stBox, 1, 0, "v2", text_color = color.white, bgcolor = hd, text_size = size.small)
+    table.cell(stBox, 1, 0, "v3", text_color = color.white, bgcolor = hd, text_size = size.small)
     table.cell(stBox, 0, 1, "Trend", text_color = color.white, bgcolor = dk, text_size = size.small)
     table.cell(stBox, 1, 1, trTxt, text_color = color.white, bgcolor = trBg, text_size = size.small)
     table.cell(stBox, 0, 2, "Waiting boxes", text_color = color.white, bgcolor = dk, text_size = size.small)
