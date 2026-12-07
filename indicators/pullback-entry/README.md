@@ -18,13 +18,14 @@ It **marks setups only**. It does not place trades, and a signal is not a promis
 
 The trend comes from the **same engine as [Market Structure: BOS + MSS](../market-structure/) v13**, copied into this script without changes.
 
-| Structure | Looks for | Ignores |
+| | Bullish structure | Bearish structure |
 |---|---|---|
-| **Bullish** (last break was up) | Double bottoms | Double tops |
-| **Bearish** (last break was down) | Double tops | Double bottoms |
+| Double bottoms and double tops **marked** | Both (setting **Mark double tops and bottoms in both trends**, on) | Both |
+| **Entry signals** | `Long` only | `Short` only |
 
-When structure flips (MSS), every candidate, box and setup on the old side is dropped. Keep **Closes needed to confirm a peak / bottom**
-the same in both indicators. If the structure rules change, this copy has to be updated too.
+A tapped pattern against the trend never gives an entry. If a qualifying candle came anyway, its tooltip says so.
+With the setting off, only bottoms are looked for in a bullish structure and only tops in a bearish one, and an MSS drops the other side.
+Keep **Closes needed to confirm a peak / bottom** the same in both indicators. If the structure rules change, this copy has to be updated too.
 
 ## 2. Bullish setup, step by step
 
@@ -32,7 +33,7 @@ Bearish is the mirror: swap low ↔ high, above ↔ below, and the box is the to
 
 | Step | Rule (defaults) | On the chart |
 |---|---|---|
-| **Candidate** | Structure is bullish and a candle's **wick low** is below the lows of the **2 candles before it**. Every candidate is tracked on its own. It is dropped if a candle **closes below its low**, or if it is not confirmed within 20 candles | Nothing yet |
+| **Candidate** | A candle's **wick low** is below the lows of the **2 candles before it**. Every candidate is tracked on its own. It is dropped if a candle **closes below its low**, or if it is not confirmed within 20 candles | Nothing yet |
 | **Temporary bottom (TB)** | The **2 candles right after** the candidate (the setting, the candidate itself not counted) each **close above the box top without touching the box, wick included**. If a candle touches the box before that, the candidate is **invalid** (not reset) and can never give a signal | Dashed box over the candle's **lower wick**: from its lower body edge, `min(open, close)` (top), down to its **low** (bottom), labelled `TB` |
 | **Tap = double-bottom setup** | From the candle **after** confirmation, a candle's **low reaches the box top** and it does **not** close below the box bottom. TB becomes **B1** and the tap candle becomes **B2** | Solid box `DB setup`, labels `B1` and `B2` |
 | **Entry** | The **tap candle or one of the next 3 candles** is a strong bullish candle, hammer or bullish engulfing, and structure is still bullish | Green `Long` label under that candle, box `DB ✓` |
@@ -82,6 +83,7 @@ entry window of a tapped setup. Optional: **Entry candle must close outside the 
 | Box `DB ✓` / `DT ✓` + green `Long` / red `Short` | Entry signal on that candle |
 | Gray box `✕` / `expired` / `MSS` | Tapped setup that was invalidated, expired or cancelled. Every tapped setup keeps its box |
 | History | Every finished setup keeps its box, up to TradingView's limit of 500 boxes. The newest ~190 also keep their `B1` / `B2` labels (500-label limit) |
+| Small `1` `2` … (and `✕`) under / over candles | Debug: this candle's confirmation count for each open candidate; `✕` = it touched the box of a candidate that had started counting, so that candidate was dropped |
 | Box, bottom right | Trend, number of waiting boxes, the tapped setup (candle x of 4), and the version |
 
 Hover `B1` / `B2` and the `Long` / `Short` labels to see prices, timing, the entry candle type and the status.
@@ -116,7 +118,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 ## How to test it
 
-1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v5`.
+1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v6`.
 2. **History.** For each `Long` / `Short`, check the trend, the `B1` box (lower wick of the B1 candle), the move away, the `B2` tap and the entry candle.
 3. **Bar Replay.** Step one candle at a time. A `TB` box should appear only when the 2nd confirming candle closes, `B2` when the tap candle closes,
    and `Long` when the entry candle closes. Exit replay and check that the same signals are on the normal chart.
@@ -126,6 +128,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 | Version | Notes |
 |---|---|
+| `v6` | Double tops / bottoms marked in both trends (entries still need the trend). Debug numbers 1, 2 … under / over each candle that counts toward a confirmation, ✕ where a candidate was dropped |
 | `v5` | Confirmation fixed: the N candles right after the candidate must each close beyond the box without touching it (wick included); a touch before N invalidates the candidate. The tap can come from the next candle on |
 | `v4` | Display only: just the newest waiting temporary box is drawn; temporary points that end without a tap leave a small `DB` / `DT` text instead of a box. Detection unchanged |
 | `v3` | Box = the wick only (DB: low to `min(open, close)`, DT: `max(open, close)` to high). All finished setups stay on the chart up to TradingView's 500-box limit |
