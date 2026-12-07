@@ -3,7 +3,7 @@
 // The structure engine is copied without changes from "SMC Structure: BOS + MSS" v13
 // (rebuilt from the original fractal BOS/MSS script by hasibnadim0).
 //@version=6
-indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v7", overlay = true,
+indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v8", overlay = true,
      max_lines_count = 50, max_labels_count = 500, max_boxes_count = 500)
 
 // WHAT IT DOES
@@ -18,7 +18,7 @@ indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v7",
 //   Box         The candle's lower wick: lower body edge min(open, close) (top) to its LOW (bottom).
 //               Top: upper wick, high to max(open, close).
 //   TB          Temporary bottom: the N candles right after the candidate (N = setting, default 2) each close
-//               ABOVE the box top without touching the box, wick included. A touch before N = invalid.
+//               ABOVE the candidate's CLOSE without touching the box, wick included. Otherwise before N = invalid.
 //   Tap         From the candle after confirmation, a candle's low reaches the box top (or comes within the
 //               tap tolerance, default 0.1 x ATR) without closing
 //               below the box bottom.
@@ -38,8 +38,8 @@ confirmBars = input.int(2, "Closes needed to confirm a peak / bottom", minval = 
 grpTmp = "Temporary bottom / top"
 lowLook  = input.int(2, "Candidate: wick beyond the previous N candles", minval = 1, maxval = 20, group = grpTmp,
      tooltip = "Bullish: the candle's low is below the lows of the N candles before it. Bearish: its high is above their highs.")
-tbCloses = input.int(2, "Candles in a row to confirm (clear of the box)", minval = 1, maxval = 10, group = grpTmp,
-     tooltip = "The N candles right after the candidate must each close beyond the box and not touch it, wick included. Bullish: low and close above the box top. Bearish: high and close below the box bottom. A touch before N is reached invalidates the candidate.")
+tbCloses = input.int(2, "Candles in a row to confirm", minval = 1, maxval = 10, group = grpTmp,
+     tooltip = "The N candles right after the candidate must each close beyond the candidate's CLOSE and not touch its box, wick included. Bottom: close above the B1 candle's close, low above the box. Top: close below the T1 candle's close, high below the box. Anything else before N is reached invalidates the candidate.")
 pendMax  = input.int(20, "Drop a candidate not confirmed within (candles)", minval = 1, maxval = 200, group = grpTmp)
 boxMax   = input.int(100, "Temporary box expires without a tap after (candles)", minval = 1, maxval = 2000, group = grpTmp)
 bothSides = input.bool(false, "Mark double tops and bottoms in both trends", group = grpTmp,
@@ -301,6 +301,7 @@ type Cand
     int   dir                 // 1 = bottom, -1 = top
     int   bar
     float op                  // the candle's open (kept for reference)
+    float cl                  // the candle's close: the confirmation level
     float top                 // box top:    bottom = lower body edge min(open, close), top = high
     float bot                 // box bottom: bottom = low, top = upper body edge max(open, close)
     int   cnt = 0
@@ -466,11 +467,11 @@ if barstate.isconfirmed
         for i = pend.size() - 1 to 0
             Cand cd     = pend.get(i)
             bool isBull = cd.dir == 1
-            // Each of the next N candles in a row must stay clear of the box (wick included) and close beyond it:
-            // bottom = above the box top, top = below the box bottom. The candidate candle itself is not counted.
-            bool clear  = isBull ? low > cd.top and close > cd.top : high < cd.bot and close < cd.bot
+            // Each of the next N candles in a row must stay clear of the box (wick included) and close beyond the
+            // candidate's CLOSE: bottom = close above it, top = close below it. The candidate candle itself is not counted.
+            bool clear  = isBull ? low > cd.top and close > cd.cl : high < cd.bot and close < cd.cl
             if not clear or bar_index - cd.bar > pendMax
-                // premature retest (or a close that is not beyond the box): the candidate is invalid, not reset
+                // premature retest (or a close that is not beyond the candidate's close): the candidate is invalid, not reset
                 if not clear and cd.cnt > 0
                     if isBull
                         dbgBull := dbgBull + (dbgBull == "" ? "" : " ") + "✕"
@@ -562,9 +563,9 @@ if barstate.isconfirmed
 
     // 5. New candidates from this candle (both sides, or the trend direction only)
     if (bothSides or trend == 1) and not na(prevLows) and low < prevLows
-        pend.push(Cand.new(dir = 1, bar = bar_index, op = open, top = math.min(open, close), bot = low))
+        pend.push(Cand.new(dir = 1, bar = bar_index, op = open, cl = close, top = math.min(open, close), bot = low))
     if (bothSides or trend == -1) and not na(prevHighs) and high > prevHighs
-        pend.push(Cand.new(dir = -1, bar = bar_index, op = open, top = high, bot = math.max(open, close)))
+        pend.push(Cand.new(dir = -1, bar = bar_index, op = open, cl = close, top = high, bot = math.max(open, close)))
     while pend.size() > 60
         pend.shift()
 
@@ -687,7 +688,7 @@ if barstate.islast and showBox
                 setTxt := (s.dir == 1 ? "DB tapped" : "DT tapped") + ", candle " + str.tostring(bar_index - s.tap + 1) + " of " + str.tostring(entWin + 1)
                 setBg  := color.new(s.dir == 1 ? bullCol : bearCol, 15)
     table.cell(stBox, 0, 0, "Pullback entry", text_color = color.white, bgcolor = hd, text_size = size.small)
-    table.cell(stBox, 1, 0, "v7", text_color = color.white, bgcolor = hd, text_size = size.small)
+    table.cell(stBox, 1, 0, "v8", text_color = color.white, bgcolor = hd, text_size = size.small)
     table.cell(stBox, 0, 1, "Trend", text_color = color.white, bgcolor = dk, text_size = size.small)
     table.cell(stBox, 1, 1, trTxt, text_color = color.white, bgcolor = trBg, text_size = size.small)
     table.cell(stBox, 0, 2, "Waiting boxes", text_color = color.white, bgcolor = dk, text_size = size.small)
