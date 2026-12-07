@@ -33,9 +33,8 @@ Bearish is the mirror: swap low ↔ high, above ↔ below, and the box is the to
 | Step | Rule (defaults) | On the chart |
 |---|---|---|
 | **Candidate** | Structure is bullish and a candle's **wick low** is below the lows of the **2 candles before it**. Every candidate is tracked on its own. It is dropped if a candle **closes below its low**, or if it is not confirmed within 20 candles | Nothing yet |
-| **Temporary bottom (TB)** | **2 later candles close above the candidate's open**. They do not have to be in a row | Dashed box over the candle's **lower wick**: from its lower body edge, `min(open, close)` (top), down to its **low** (bottom), labelled `TB` |
-| **Move away** | After confirmation, **one candle has its whole wick above the box top** (low > box top) | Same box |
-| **Tap = double-bottom setup** | After moving away, a candle's **low reaches the box top** and it does **not** close below the box bottom. TB becomes **B1** and the tap candle becomes **B2** | Solid box `DB setup`, labels `B1` and `B2` |
+| **Temporary bottom (TB)** | The **2 candles right after** the candidate (the setting, the candidate itself not counted) each **close above the box top without touching the box, wick included**. If a candle touches the box before that, the candidate is **invalid** (not reset) and can never give a signal | Dashed box over the candle's **lower wick**: from its lower body edge, `min(open, close)` (top), down to its **low** (bottom), labelled `TB` |
+| **Tap = double-bottom setup** | From the candle **after** confirmation, a candle's **low reaches the box top** and it does **not** close below the box bottom. TB becomes **B1** and the tap candle becomes **B2** | Solid box `DB setup`, labels `B1` and `B2` |
 | **Entry** | The **tap candle or one of the next 3 candles** is a strong bullish candle, hammer or bullish engulfing, and structure is still bullish | Green `Long` label under that candle, box `DB ✓` |
 
 **How boxes and setups end:**
@@ -93,7 +92,7 @@ Hover `B1` / `B2` and the `Long` / `Short` labels to see prices, timing, the ent
 |---|---|:---:|
 | Structure | Closes needed to confirm a peak / bottom (same as BOS + MSS) | `2` |
 | Temporary bottom / top | Candidate: wick beyond the previous N candles | `2` |
-| | Closes beyond the candidate's open to confirm | `2` |
+| | Candles in a row to confirm (clear of the box) | `2` |
 | | Drop a candidate not confirmed within (candles) | `20` |
 | | Temporary box expires without a tap after (candles) | `100` |
 | | Max temporary boxes waiting at once (per side) | `3` |
@@ -117,7 +116,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 ## How to test it
 
-1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v4`.
+1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v5`.
 2. **History.** For each `Long` / `Short`, check the trend, the `B1` box (lower wick of the B1 candle), the move away, the `B2` tap and the entry candle.
 3. **Bar Replay.** Step one candle at a time. A `TB` box should appear only when the 2nd confirming candle closes, `B2` when the tap candle closes,
    and `Long` when the entry candle closes. Exit replay and check that the same signals are on the normal chart.
@@ -127,6 +126,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 | Version | Notes |
 |---|---|
+| `v5` | Confirmation fixed: the N candles right after the candidate must each close beyond the box without touching it (wick included); a touch before N invalidates the candidate. The tap can come from the next candle on |
 | `v4` | Display only: just the newest waiting temporary box is drawn; temporary points that end without a tap leave a small `DB` / `DT` text instead of a box. Detection unchanged |
 | `v3` | Box = the wick only (DB: low to `min(open, close)`, DT: `max(open, close)` to high). All finished setups stay on the chart up to TradingView's 500-box limit |
 | `v2` | New logic: temporary bottom / top box (close to wick), confirmation by 2 closes beyond the open, move away, tap = B2, entry candle within the tap candle + 3. Several boxes tracked at once |

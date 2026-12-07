@@ -3,7 +3,7 @@
 // The structure engine is copied without changes from "SMC Structure: BOS + MSS" v13
 // (rebuilt from the original fractal BOS/MSS script by hasibnadim0).
 //@version=6
-indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v4", overlay = true,
+indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v5", overlay = true,
      max_lines_count = 50, max_labels_count = 500, max_boxes_count = 500)
 
 // WHAT IT DOES
@@ -14,11 +14,12 @@ indicator("SMC Pullback Entry: Double Top / Bottom", shorttitle = "PB Entry v4",
 //   Trend       Structure trend from the BOS + MSS v13 engine below. Bullish: only bottoms. Bearish: only tops.
 //   Candidate   Any candle whose wick LOW is below the lows of the 2 candles before it, while structure is bullish.
 //               Every candidate is tracked on its own. Dropped if a candle closes below its low first.
-//   TB          Temporary bottom: confirmed when 2 later candles (not necessarily in a row) close ABOVE the
-//               candidate's OPEN. Box = the candle's lower wick: lower body edge min(open, close) (top) to
-//               its LOW (bottom), drawn from then on. Top: upper wick, high to max(open, close).
-//   Move away   After confirmation, one candle has its whole wick above the box top (low > box top).
-//   Tap         After moving away, a candle's low reaches the box top without closing below the box bottom.
+//   Box         The candle's lower wick: lower body edge min(open, close) (top) to its LOW (bottom).
+//               Top: upper wick, high to max(open, close).
+//   TB          Temporary bottom: the N candles right after the candidate (N = setting, default 2) each close
+//               ABOVE the box top without touching the box, wick included. A touch before N = invalid.
+//   Tap         From the candle after confirmation, a candle's low reaches the box top without closing
+//               below the box bottom.
 //               TB becomes B1, the tap candle is B2: a double-bottom SETUP, not an entry.
 //   Entry       The tap candle or one of the next 3 candles is a strong bullish candle, hammer or bullish
 //               engulfing, while structure is still bullish. Marked when that candle closes.
@@ -35,8 +36,8 @@ confirmBars = input.int(2, "Closes needed to confirm a peak / bottom", minval = 
 grpTmp = "Temporary bottom / top"
 lowLook  = input.int(2, "Candidate: wick beyond the previous N candles", minval = 1, maxval = 20, group = grpTmp,
      tooltip = "Bullish: the candle's low is below the lows of the N candles before it. Bearish: its high is above their highs.")
-tbCloses = input.int(2, "Closes beyond the candidate's open to confirm", minval = 1, maxval = 10, group = grpTmp,
-     tooltip = "Bullish: closes ABOVE the candidate's open. Bearish: closes BELOW it. Any later candles, not necessarily in a row.")
+tbCloses = input.int(2, "Candles in a row to confirm (clear of the box)", minval = 1, maxval = 10, group = grpTmp,
+     tooltip = "The N candles right after the candidate must each close beyond the box and not touch it, wick included. Bullish: low and close above the box top. Bearish: high and close below the box bottom. A touch before N is reached invalidates the candidate.")
 pendMax  = input.int(20, "Drop a candidate not confirmed within (candles)", minval = 1, maxval = 200, group = grpTmp)
 boxMax   = input.int(100, "Temporary box expires without a tap after (candles)", minval = 1, maxval = 2000, group = grpTmp)
 maxAct   = input.int(3, "Max temporary boxes waiting at once (per side)", minval = 1, maxval = 20, group = grpTmp,
@@ -288,7 +289,7 @@ inZone(int d, float hh, float ll) =>
 type Cand
     int   dir                 // 1 = bottom, -1 = top
     int   bar
-    float op                  // the candle's open: the confirmation level
+    float op                  // the candle's open (kept for reference)
     float top                 // box top:    bottom = lower body edge min(open, close), top = high
     float bot                 // box bottom: bottom = low, top = upper body edge max(open, close)
     int   cnt = 0
@@ -449,17 +450,21 @@ if barstate.isconfirmed
         for i = pend.size() - 1 to 0
             Cand cd     = pend.get(i)
             bool isBull = cd.dir == 1
-            bool broke  = isBull ? close < cd.bot : close > cd.top
-            if broke or bar_index - cd.bar > pendMax
+            // Each of the next N candles in a row must stay clear of the box (wick included) and close beyond it:
+            // bottom = above the box top, top = below the box bottom. The candidate candle itself is not counted.
+            bool clear  = isBull ? low > cd.top and close > cd.top : high < cd.bot and close < cd.bot
+            if not clear or bar_index - cd.bar > pendMax
+                // premature retest (or a close that is not beyond the box): the candidate is invalid, not reset
                 pend.remove(i)
             else
-                if isBull ? close > cd.op : close < cd.op
-                    cd.cnt := cd.cnt + 1
+                cd.cnt := cd.cnt + 1
                 if cd.cnt >= tbCloses
                     pend.remove(i)
                     if not zoneOn or inZone(cd.dir, cd.top, cd.bot)
-                        // its box is drawn in step 7, which shows only the newest waiting one
-                        act.push(Setup.new(dir = cd.dir, b1 = cd.bar, top = cd.top, bot = cd.bot, conf = bar_index))
+                        // The confirming candles were all clear of the box, so price has already moved away:
+                        // the tap (B2 / T2) can come from the next candle on.
+                        // Its box is drawn in step 7, which shows only the newest waiting one.
+                        act.push(Setup.new(dir = cd.dir, b1 = cd.bar, top = cd.top, bot = cd.bot, conf = bar_index, state = 1))
 
     // 3. Temporary boxes and tapped setups
     if act.size() > 0
@@ -635,7 +640,7 @@ if barstate.islast and showBox
                 setTxt := (s.dir == 1 ? "DB tapped" : "DT tapped") + ", candle " + str.tostring(bar_index - s.tap + 1) + " of " + str.tostring(entWin + 1)
                 setBg  := color.new(s.dir == 1 ? bullCol : bearCol, 15)
     table.cell(stBox, 0, 0, "Pullback entry", text_color = color.white, bgcolor = hd, text_size = size.small)
-    table.cell(stBox, 1, 0, "v4", text_color = color.white, bgcolor = hd, text_size = size.small)
+    table.cell(stBox, 1, 0, "v5", text_color = color.white, bgcolor = hd, text_size = size.small)
     table.cell(stBox, 0, 1, "Trend", text_color = color.white, bgcolor = dk, text_size = size.small)
     table.cell(stBox, 1, 1, trTxt, text_color = color.white, bgcolor = trBg, text_size = size.small)
     table.cell(stBox, 0, 2, "Waiting boxes", text_color = color.white, bgcolor = dk, text_size = size.small)
