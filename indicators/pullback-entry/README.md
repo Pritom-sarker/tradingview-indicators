@@ -77,10 +77,11 @@ entry window of a tapped setup. Optional: **Entry candle must close outside the 
 
 | Mark | Meaning |
 |---|---|
-| Dashed box `TB` / `TT` | Temporary bottom / top, waiting for price to move away and come back |
+| Dashed box `TB` / `TT` | The **newest** temporary bottom / top still waiting for price to move away and come back. Older waiting ones are still tracked but not drawn |
+| Small `DB` / `DT` text, no box | A past temporary bottom / top that ended **without a tap** (closed through, too old, replaced or MSS). Hover it for the reason |
 | Solid box `DB setup` / `DT setup`, labels `B1` `B2` / `T1` `T2` | Tapped, waiting for an entry candle |
 | Box `DB ✓` / `DT ✓` + green `Long` / red `Short` | Entry signal on that candle |
-| Gray box `✕` / `expired` / `MSS` | Invalidated, expired or cancelled setup |
+| Gray box `✕` / `expired` / `MSS` | Tapped setup that was invalidated, expired or cancelled. Every tapped setup keeps its box |
 | History | Every finished setup keeps its box, up to TradingView's limit of 500 boxes. The newest ~190 also keep their `B1` / `B2` labels (500-label limit) |
 | Box, bottom right | Trend, number of waiting boxes, the tapped setup (candle x of 4), and the version |
 
@@ -106,6 +107,7 @@ Hover `B1` / `B2` and the `Long` / `Short` labels to see prices, timing, the ent
 | | ATR length | `14` |
 | Zone filter | Box must overlap | `Off` (or discount / premium, broken level, either) |
 | Display | Temporary boxes / B1 B2 labels / Entry labels / Status box | On |
+| | Small DB / DT text on temporary points never tapped / how many to keep | On / `100` |
 | | Past setups to keep / Past entry labels to keep | `500` (all) / `100` |
 
 ## Alerts
@@ -115,7 +117,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 ## How to test it
 
-1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v3`.
+1. **Install** it next to Market Structure: BOS + MSS with the same structure setting. The box at the bottom right should show `v4`.
 2. **History.** For each `Long` / `Short`, check the trend, the `B1` box (lower wick of the B1 candle), the move away, the `B2` tap and the entry candle.
 3. **Bar Replay.** Step one candle at a time. A `TB` box should appear only when the 2nd confirming candle closes, `B2` when the tap candle closes,
    and `Long` when the entry candle closes. Exit replay and check that the same signals are on the normal chart.
@@ -125,6 +127,7 @@ For one alert with the details in the message, use **Any alert() function call**
 
 | Version | Notes |
 |---|---|
+| `v4` | Display only: just the newest waiting temporary box is drawn; temporary points that end without a tap leave a small `DB` / `DT` text instead of a box. Detection unchanged |
 | `v3` | Box = the wick only (DB: low to `min(open, close)`, DT: `max(open, close)` to high). All finished setups stay on the chart up to TradingView's 500-box limit |
 | `v2` | New logic: temporary bottom / top box (close to wick), confirmation by 2 closes beyond the open, move away, tap = B2, entry candle within the tap candle + 3. Several boxes tracked at once |
 | `v1` | Double top / bottom from confirmed zigzag swings with tolerance, neckline and early / neckline entries |
