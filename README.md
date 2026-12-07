@@ -20,6 +20,7 @@ the exact rules it uses, so you always know *why* something is drawn on the char
 | Indicator | What it shows | Pine | Source |
 |---|---|:---:|---|
 | **[Market Structure: BOS + MSS](indicators/market-structure/)** | Major high / low confirmed by candle closes, Break of Structure (BOS) and Market Structure Shift (MSS) lines, and a 3-timeframe trend box | v6 | [`market-structure-bos-mss.pine`](indicators/market-structure/market-structure-bos-mss.pine) |
+| **[Pullback Entry: Double Top / Bottom](indicators/pullback-entry/)** | Pullback setups in the structure trend: a double bottom (top) in the discount (premium) zone, then a signal candle, with early and neckline-break entries and alerts | v6 | [`pullback-entry-double-top-bottom.pine`](indicators/pullback-entry/pullback-entry-double-top-bottom.pine) |
 
 *More indicators will be added here.*
 
@@ -41,9 +42,12 @@ tradingview-indicators/
 ├── README.md                          ← you are here
 ├── LICENSE                            ← Mozilla Public License 2.0
 └── indicators/
-    └── market-structure/
-        ├── README.md                  ← rules, settings and alerts
-        └── market-structure-bos-mss.pine
+    ├── market-structure/
+    │   ├── README.md                  ← rules, settings and alerts
+    │   └── market-structure-bos-mss.pine
+    └── pullback-entry/
+        ├── README.md                  ← rules, repainting, settings, alerts and how to test
+        └── pullback-entry-double-top-bottom.pine
 ```
 
 New indicators follow the same pattern: `indicators/<name>/` with the `.pine` source and a `README.md`,
